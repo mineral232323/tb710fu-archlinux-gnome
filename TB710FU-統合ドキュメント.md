@@ -673,3 +673,83 @@ mkbootimg --base 0x00000000 --kernel_offset 0x00008000 --ramdisk_offset 0x010000
   **上流とコンフリクトするので持ち込まない**。
 - `tb371fc-desktop/devicetree` は **同じ NT36532** を使う Lenovo 兄弟機（SM8250）で、
   dual-DSI DSC video の DTS 例として参考になる。
+
+---
+
+## 11. 追記（2026-09-30）— ROW 復旧の全記録と「リージョンマーカー」の発見
+
+### 11-1. 【最重要】ABL の互換性チェックは `vendor_boot` の FDT 内マーカーを見ている
+
+CN ハード（MTM `ZAG60074CN`）に **ROW ファーム（.082）** を入れると、起動時に
+Lenovo ロゴ画面で赤字で
+
+> **The current system is not compatible with hardware.The device will power off automatically**
+
+が出て起動しない（電源が落ちる）。**この原因は `vendor_boot.img` の中の 6 箇所の文字列**だった。
+
+```
+端末の元（CN ハードで動いていた .070）: 6 × ".PRC"   ← これでないと通らない
+ROW ROM の .082                      : 6 × ".ROW"   ← これだと弾かれる
+```
+
+FDT プロパティとして、**前後のバイトが完全に同一**の形で入っている:
+
+```
+03 00 00 00 04 00 00 00 | 2e 50 52 43 (".PRC") | 00 00 00 00 03 00 00 00 04 00 00 00
+03 00 00 00 04 00 00 00 | 2e 52 4f 57 (".ROW") | 00 00 00 00 03 00 00 00 04 00 00 00
+```
+
+**プロパティ長が 4 で同じなので、その場で書き換えても FDT の構造は壊れない**（実測で `.PRC` 8 / `.ROW` 2
+になり、動いていた端末と完全一致。サイズも不変）。
+
+→ **LTBox の「リージョン変換」が `vendor_boot` の `.PRC`↔`.ROW` を書き換えるのは、まさにこのチェックを
+通すためだったと確定。** 変換方向は「ハードウェアの地域に合わせる」向き。
+
+**注意**: この6箇所は **ROM ごとに位置が違う**（.070 と .082 で約 70KB ずれる）。必ず前後24バイトの
+パターンで置換すること。
+
+### 11-2. ROM の入手経路（確定）
+
+| 経路 | 内容 |
+|---|---|
+| **Lenovo 公式 LSA API**（要 Lenovo ID） | `getNewResourceBySN.jhtml` / `getNewResourceByImei.jhtml` / `getNewResource.jhtml`（モデル+countryCode）。`X-Device-Fingerprint` は `common/rsa.jhtml` の公開鍵で `"{unix_ms}\|{Authorization}\|{InterfaceName}interface"` を RSA PKCS#1 v1.5 暗号化して base64。**フィンガープリントは1回使い切り**（2回目は `413 Fingerprint used.`）。ログインは `POST dictionary/getApiInfo.jhtml` に `{"key":"TIP_URL"}` → 返る OAuth2 URL をブラウザで開き、`SoftwareFix://callback?...` を取得 |
+| **LTBox** | `RomFiles/` に ROM を置いて焼く（`Users/<user>/Downloads/RomFiles/<ROM名>/` を作る） |
+| lolinet ミラー | `https://mirrors.lolinet.com/firmware/lenowow/2025/Yoga_Tab_2025/TB710FU_ROW/` に **.059** のみ |
+| 手元 | Windows SSD の `Users/ryout/Downloads/RomFiles/` に .082 があった（現在は空） |
+
+**ROW の正式名は `Lenovo Yoga Tab (TB710FU) - Type ZAG6`**。`getPadFlashingMachine`（CN の QFIL 配布）は
+CN の MTM でしかヒットしない（ROW の MTM は存在しない）。
+
+### 11-3. 【バグ】`super` の書き戻しは「パーティション相対」で組むこと
+
+`rawprogram_unsparse0.xml` の `start_sector` は**ディスク絶対セクタ**。`super` は**絶対セクタ 9608
+(0x2588000) から始まる**ので、チャンクを素直に書くと **39MB ずれる**。
+
+```
+誤: super_1.img → sector 9608（絶対値そのまま）  → 39MB ずれ、geometry が 0x2589000 に
+正: super_1.img → sector 0   （9608 を引く）    → geometry が仕様どおり 0x1000 に来る
+```
+
+検証方法: 組んだイメージの **offset 4096 に `0x616C4467`（LP geometry）**、
+**offset 12288 に `0x414C5030`（LP metadata header）** があれば正しい。
+`lpunpack` で論理パーティション名（`system_a` 等）が読めればさらに確実。
+
+`edl w <partition> <file>` は GPT から開始セクタを解決して書くので、**この罠は手動で `super` を
+組み立てるときだけ**発生する。
+
+### 11-4. 復旧の実績（今日の最終形）
+
+最終的に **手元の ROW .070 フル ROM を焼いて復旧**した。結果:
+
+```
+ビルド  : TB710FU_ROW_OPEN_USER_Q00019.0_A16_ZUI_17.5.04.070_ST_260621（元と同一）
+slot    : _a   verifiedbootstate: orange
+userdata: 2.6GB そのまま残存 ✓
+root    : 失われた（init_boot が純正に戻ったため。LTBox で再取得可能）
+```
+
+**教訓**:
+- `super` を消しても、**同じビルドの ROM さえあれば userdata は無傷で戻せる**
+- `recovery_a` を書き換えると slot A が起動しなくなる（AVB のハッシュ記述子）
+- リージョン違いの ROM は「互換性チェック」で止まる（`vendor_boot` のマーカー）
+- **EDL は何度でも使える**。`edl w` は絶対パスで、`setactiveslot`/`reset` に `--memory=ufs` を付けない

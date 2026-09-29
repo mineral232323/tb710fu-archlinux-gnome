@@ -21,6 +21,7 @@
 | `01-device-analysis.md` | 実機分析サマリ（AVB・防回滚・地域・カーネル自ビルド・Droidspaces 検証） |
 | `02-github-survey-2026-09-29.md` | GitHub 動向調査（TB710FU 本体 / 隣接プロジェクト / 上流の状況） |
 | `03-synthesis-next-steps.md` | 突き合わせ・矛盾点・次の一手 |
+| `04-abl-rpmb-unlock-ja.md` | コミュニティ資料の日本語まとめ: ABL の構造、RPMB と devinfo、回滚指数、`oem unlock-go` / `sn.img` の認証方式、NO AVB、未対応コマンド |
 | `sources/` | 上記の元データ（`DSH/tb710fu-droidspaces/` の各文書と `device-reads/reports/` の写し） |
 
 元データの正典は残してある（このディレクトリは写し・要約であって移動ではない）:
