@@ -594,3 +594,82 @@ nvme1n1p7 (/mnt/ssd-ro)                 laptop-backup パーティション（ex
 カーネルは initramfs 内蔵 + UFS(`SCSI_UFS_QCOM`) / USB gadget(`USB_CONFIGFS` 等) 組み込みで
 このマシンで再ビルドできることを確認済み（`make O=build ARCH=arm64 LLVM=1 -j16 Image`、
 clang 22.1.8。release は `7.2.0-g45c13f3f9e3b-dirty`）。
+
+---
+
+## 10. 追記（2026-09-29 夜）— 交絡の発見と ABL 直ブート再検証
+
+### 10-1. 【最重要】`recovery_a` を書き換えると slot A が起動しなくなる
+
+```
+recovery_a に自作 ESP（FAT32）+ boot_a に自作 mainline + dtbo 消去 → 起動  ❌ 5秒で失敗
+dtbo と boot_a を純正に戻して再起動                                      ❌ まだ fastboot のまま
+recovery_a だけ純正に戻して再起動                                        ✅ Android が起動
+```
+
+**`recovery_a` の中身が純正でないと slot A が起動しない。** おそらく `vbmeta_a` が `recovery` を
+**ハッシュ記述子**でチェーンしているため（`boot` は Chain Partition descriptor なので
+フッター無しなら通る、という 2026-09-24 の知見と整合）。
+
+**これが意味すること（過去の結論の訂正）:**
+
+- 「slot A では 5 秒で失敗する」という結論は **交絡していた**。
+  slot A のテストは毎回 `recovery_a` に ESP を焼いていた。
+- 「Y700 の UEFI は slot B でしか動かない」も **誤りの可能性が高い**。
+- ユーザーが悩んでいた **fastboot ループの正体**もこれだった可能性が高い。
+- **ESP を `recovery_a` に置くのは不可**。ESP を置くなら `super` / `userdata` / USB / SD。
+
+### 10-2. ABL 直ブート再検証（クリーンな条件）
+
+caihong の手順（`fastboot erase dtbo` + mainline boot.img）を、**`recovery_a` を触らずに**試した。
+
+| 項目 | 内容 |
+|---|---|
+| イメージ | `topaz-mainline-ab.img` = `Image.gz` + 修正済み DTB を結合 + 観測 initramfs |
+| DTB の修正 | ① `/memory` を実機 live.dts の実マップに置換（upstream はサイズ 0 のプレースホルダ）② `cpu@100`/`cpu@500` を `enable-method = "none"` に（実機はヒューズオフ） |
+| 結果 | ❌ **5〜10 秒で fastboot に戻る**。USB gadget も出ず、カーネルはユーザー空間に未到達 |
+
+**未検証の有力候補**: mkbootimg の**ロードオフセット**。LKML の caihong 手順は
+```
+mkbootimg --base 0x00000000 --kernel_offset 0x00008000 --ramdisk_offset 0x01000000 \
+          --second_offset 0x00f00000 --tags_offset 0x00000100 --pagesize 4096 --header_version 4
+```
+を明示している。我々は既定値で作ったため、ABL が期待するアドレスとずれている可能性がある。
+**次に試すべきはこれ**（stock boot.img の `unpack_bootimg --format mkbootimg` と突き合わせる）。
+
+### 10-3. 実機操作の追加知見
+
+- **失敗したら即復旧**。モニタを続けるとリトライ（6回）を使い切って救援 fastboot 行きになる。
+- `dtbo_a` を消したままにすると fastboot のフラッシュが
+  `Requested download size is more than max allowed` で失敗する。EDL で書き戻すか、
+  セッションが通常に戻るのを待つ（実際、数十秒後に通常セッションへ戻って成功した）。
+- **EDL は何度でも使える**（このセッションで 3 回）。座標は `boot_a` = LUN4 / sector 112006。
+  `dtbo_a` など他のパーティションも `edl w` で書ける。
+
+### 10-4. ドライバ・パネル調査の結論（サブエージェント2本）
+
+**パネル — 真偽の判定**
+
+| 主張 | 判定 |
+|---|---|
+| OnePlus Pad 2 / Pad Pro (`caihong`) とパネルモジュールが同一 | ❌ **別物**（caihong=CSOT PPC100HB1-1 12.1" 3000x2120 / topaz=11.1" 3200x2000） |
+| DDIC と DSI 構成が同一 | ✅ **NT36532、dual-DSI bonded + dual-DSC、4lane×2、slice-per-pkt=2、DSC v1.2** |
+| 基板配線まで一致 | ✅ reset 133 / TE 86 / led_en 89 / bais_enp 90 / bais_enn 91 / touch reset 161・irq 162 |
+| 旧メモの「同一チップ構成」 | **DDIC の意味では正しい**（パネル流用可の意味では誤り） |
+
+**新規ドライバは不要**
+
+| 対象 | 状況 |
+|---|---|
+| パネル | 上流に **`panel-novatek-nt36532.c`**（2026-08-31 drm-misc-next、7.4-rc1 予定）。**`panel_info` を1つ足すだけ**。`slice_per_pkt=2` の DPU/DSI 対応は**我々のツリーに既に入っている**（確認済み） |
+| タッチ | レジスタマップ一致を 3 情報源で検証（`chip_ver_trim_addr = 0x1FB104`）。**`lolipuru/kernel_lenovo_sm8650` に topaz 専用の下流ドライバ**（`CONFIG_ARCH_TOPAZ=y`、`NT36XXX_SPI/nt36xxx.c` 4091行＋mem_map 703行、ペン対応） |
+| バックライト | 最大のギャップと思われたが解決。`aw37504` は輝度 IC ではなく**バイアス(VSP/VSN)レギュレータ AW3750x**。Lenovo 下流に `drivers/regulator/aw3750x.c`(2271行)。輝度は panel DCS 0x51（12bit, max 0xFFF） |
+| DTS の雛形 | `RubyLegend/opd2403-postmarketos`（OnePlus Pad 2、Display/Touch 動作報告）がほぼそのまま使える |
+
+**重要な注意**（サブエージェントの指摘）:
+- 上流 `panel-novatek-nt36532.c` は **`ctx->dsi[1]` から DCS/PPS を送る**前提。
+  topaz の `qcom,master-dsi` の向きが逆だと画面が出ない（未確定）。
+- caihong の out-of-tree パッチ（`0004` sync-mode / `0005` slice_per_pkt / DPU 系）は
+  **上流とコンフリクトするので持ち込まない**。
+- `tb371fc-desktop/devicetree` は **同じ NT36532** を使う Lenovo 兄弟機（SM8250）で、
+  dual-DSI DSC video の DTS 例として参考になる。
