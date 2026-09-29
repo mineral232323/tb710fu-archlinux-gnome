@@ -1,0 +1,34 @@
+現在の slot: _a
+  boot_a       -> boot_a-stock-20260924-2346.img     37bb1bc53ca26c18
+  init_boot_a  -> init_boot_a-stock-20260924-2346.img 9bd4a167ed5b1d65
+  dtbo_a       -> dtbo_a-stock-20260924-2346.img     1d12bfa782c515d5
+  abl_a        -> abl_a-stock-20260924-2346.img      c7a2dfcb4a7f45c6
+  vbmeta_a     -> vbmeta_a-stock-20260924-2346.img   2ce3acf07fe8e3a3
+  vendor_boot_a -> vendor_boot_a-stock-20260924-2346.img ad00b4fe1668bb29
+
+  ロールバック用: /home/ryouta/tb710fu-work/kernel-backup/boot-stock-latest.img
+  ※ このファイルは消さないこと。
+
+  -- 純正 boot の AVB --
+    algorithm      : SHA256_RSA4096
+    rollback index : 1736035200 (2025-01-05)
+    location       : 0
+
+[1m== 純正 boot の AVB（これを保存する）[0m
+  partition size : 100663296
+  algorithm      : SHA256_RSA4096
+  rollback index : 1736035200 (2025-01-05)
+  location       : 0
+
+  再パック引数: --header_version 4 --kernel /home/ryouta/tb710fu-work/out/arch/arm64/boot/Image --ramdisk /home/ryouta/tb710fu-work/kernel-backup/unpack/ramdisk --cmdline 
+
+[1m== 再パック版の検証[0m
+  size           : 100663296 (純正 100663296)
+  algorithm      : SHA256_RSA4096
+  rollback index : 1736035200
+  location       : 0
+  公開鍵 sha1     : 2597c218aae470a130f61162feaae70afd97f011
+
+  すべて一致 OK
+  書き込み用: /home/ryouta/tb710fu-work/kernel-backup/boot-new.img
+  戻し用    : /home/ryouta/tb710fu-work/kernel-backup/boot-stock-latest.img

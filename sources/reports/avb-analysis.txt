@@ -1,0 +1,134 @@
+# AVB 解析  2026-09-24T22:47:39+09:00
+
+==============================================================
+## abl_a.img  (1048576 bytes)
+
+  AVB 情報を読めません（AVB フッターなし、または vbmeta 以外の形式）
+    /home/ryouta/DSH/tb710fu-droidspaces/device-reads/tools/avbtool.py: Given image does not look like a vbmeta image.
+
+==============================================================
+## boot_a.img  (100663296 bytes)
+
+  Algorithm              : SHA256_RSA4096
+  公開鍵 SHA1            : 2597c218aae470a130f61162feaae70afd97f011
+  鍵クラス               : testkey_rsa4096  ← AOSP テストキー（穴は開いている）
+  Rollback Index         : 1736035200   → 2025-01-05（Unix タイムスタンプ）
+  Rollback Index Location: 0
+  Flags                  : 0
+
+  -- 連鎖しているパーティション / ディスクリプタ --
+    Rollback Index Location:  0
+          Image Size:            35450880 bytes
+          Hash Algorithm:        sha256
+          Partition Name:        boot
+
+==============================================================
+## init_boot_a.img  (8388608 bytes)
+
+  Algorithm              : NONE
+  公開鍵 SHA1            : （なし）
+  鍵クラス               : （公開鍵なし＝未署名 / AVB フッターなし）
+  Rollback Index         : 0
+  Rollback Index Location: 0
+  Flags                  : 0
+
+  -- 連鎖しているパーティション / ディスクリプタ --
+    Rollback Index Location:  0
+          Image Size:            2498560 bytes
+          Hash Algorithm:        sha256
+          Partition Name:        init_boot
+
+==============================================================
+## vbmeta_a.img  (65536 bytes)
+
+  Algorithm              : SHA256_RSA4096
+  公開鍵 SHA1            : 2597c218aae470a130f61162feaae70afd97f011
+  鍵クラス               : testkey_rsa4096  ← AOSP テストキー（穴は開いている）
+  Rollback Index         : 0
+  Rollback Index Location: 0
+  Flags                  : 0
+
+  -- 連鎖しているパーティション / ディスクリプタ --
+    Rollback Index Location:  0
+          Partition Name:          boot
+          Rollback Index Location: 3
+          Partition Name:          recovery
+          Rollback Index Location: 1
+          Partition Name:          vbmeta_system
+          Rollback Index Location: 2
+          Image Size:            11606630 bytes
+          Hash Algorithm:        sha256
+          Partition Name:        dtbo
+          Image Size:            2498560 bytes
+          Hash Algorithm:        sha256
+          Partition Name:        init_boot
+          Image Size:            11939840 bytes
+          Hash Algorithm:        sha256
+          Partition Name:        vendor_boot
+          Image Size:            1466368 bytes
+          Hash Algorithm:        sha256
+          Partition Name:        odm
+          Image Size:            11997184 bytes
+          Hash Algorithm:        sha256
+          Partition Name:        system_dlkm
+          Image Size:            1855418368 bytes
+          Hash Algorithm:        sha256
+          Partition Name:        vendor
+          Image Size:            103911424 bytes
+          Hash Algorithm:        sha256
+          Partition Name:        vendor_dlkm
+
+==============================================================
+## vbmeta_system_a.img  (65536 bytes)
+
+  Algorithm              : SHA256_RSA4096
+  公開鍵 SHA1            : 2597c218aae470a130f61162feaae70afd97f011
+  鍵クラス               : testkey_rsa4096  ← AOSP テストキー（穴は開いている）
+  Rollback Index         : 1780617600   → 2026-06-05（Unix タイムスタンプ）
+  Rollback Index Location: 0
+  Flags                  : 0
+
+  -- 連鎖しているパーティション / ディスクリプタ --
+    Rollback Index Location:  0
+          Image Size:            774144 bytes
+          Hash Algorithm:        sha256
+          Partition Name:        pvmfw
+          Image Size:            3197108224 bytes
+          Hash Algorithm:        sha256
+          Partition Name:        product
+          Image Size:            7610060800 bytes
+          Hash Algorithm:        sha256
+          Partition Name:        system
+          Image Size:            635568128 bytes
+          Hash Algorithm:        sha256
+          Partition Name:        system_ext
+
+==============================================================
+## vendor_boot_a.img  (100663296 bytes)
+
+  Algorithm              : NONE
+  公開鍵 SHA1            : （なし）
+  鍵クラス               : （公開鍵なし＝未署名 / AVB フッターなし）
+  Rollback Index         : 0
+  Rollback Index Location: 0
+  Flags                  : 0
+
+  -- 連鎖しているパーティション / ディスクリプタ --
+    Rollback Index Location:  0
+          Image Size:            11939840 bytes
+          Hash Algorithm:        sha256
+          Partition Name:        vendor_boot
+
+==============================================================
+## vendor_boot の地域マーカー（LTBox と同じ探索）
+  vendor_boot_a.img:
+    offset 8687815:.PRC
+    offset 9158117:.PRC
+    offset 9757471:.PRC
+    offset 10227777:.PRC
+    offset 10745003:.PRC
+    offset 11340363:.PRC
+
+## 参考: AOSP テストキーの公開鍵 SHA1
+  testkey_rsa4096 = 2597c218aae470a130f61162feaae70afd97f011
+  testkey_rsa2048 = cdbb77177f731920bbe0a0f94f84d9038ae0617d

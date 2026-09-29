@@ -1,0 +1,48 @@
+# TB710FU 読み取り結果  2026-09-24T23:20:53+09:00
+
+## prop
+ro.product.model                   TB710FU
+ro.product.device                  TB710FU
+ro.build.display.id                TB710FU_ROW_OPEN_USER_Q00019.0_A16_ZUI_17.5.04.070_ST_260621
+ro.build.version.release           16
+ro.build.fingerprint               Lenovo/TB710FU/TB710FU:16/BP2A.250605.031.A3/ZUI_17.5.04.070_260621_ROW:user/release-keys
+ro.boot.slot_suffix                _a
+ro.boot.flash.locked               0
+ro.boot.verifiedbootstate          orange
+ro.boot.veritymode                 eio
+ro.boot.vbmeta.device_state        unlocked
+ro.boot.vbmeta.digest              079e2b57bbdaad452bec1db071d574af9f39d4b4b20e9c0238b3cfe7d5d8d900
+ro.boot.vbmeta.size                17216
+ro.boot.vbmeta.hash_alg            sha256
+ro.boot.bootloader                 
+ro.boot.hardware                   qcom
+ro.boot.hardware.sku               CMIT_ID-LSSIV-2024
+
+## uname
+Linux localhost 6.1.128-android14-11-g5c2cea985a84-ab13606743 #1 SMP PREEMPT Thu Jun  5 16:43:05 UTC 2025 aarch64 Toybox
+
+## root
+uid=0(root) gid=0(root) groups=0(root) context=u:r:ksu:s0
+
+## by-name（該当のみ）
+lrwxrwxrwx 1 root root 15 1970-03-01 10:01 abl_a -> /dev/block/sde8
+lrwxrwxrwx 1 root root 16 1970-03-01 10:01 abl_b -> /dev/block/sde38
+lrwxrwxrwx 1 root root 16 1970-03-01 10:01 boot_a -> /dev/block/sde11
+lrwxrwxrwx 1 root root 16 1970-03-01 10:01 boot_b -> /dev/block/sde41
+lrwxrwxrwx 1 root root 16 1970-03-01 10:01 devinfo -> /dev/block/sde60
+lrwxrwxrwx 1 root root 16 1970-03-01 10:01 dtbo_a -> /dev/block/sde15
+lrwxrwxrwx 1 root root 16 1970-03-01 10:01 dtbo_b -> /dev/block/sde45
+lrwxrwxrwx 1 root root 16 1970-03-01 10:01 featenabler_a -> /dev/block/sde21
+lrwxrwxrwx 1 root root 16 1970-03-01 10:01 featenabler_b -> /dev/block/sde51
+lrwxrwxrwx 1 root root 16 1970-03-01 10:01 init_boot_a -> /dev/block/sde27
+lrwxrwxrwx 1 root root 16 1970-03-01 10:01 init_boot_b -> /dev/block/sde56
+lrwxrwxrwx 1 root root 15 1970-03-01 10:01 persist -> /dev/block/sda4
+lrwxrwxrwx 1 root root 16 1970-03-01 10:01 vbmeta_a -> /dev/block/sde14
+lrwxrwxrwx 1 root root 16 1970-03-01 10:01 vbmeta_b -> /dev/block/sde44
+lrwxrwxrwx 1 root root 15 1970-03-01 10:01 vbmeta_system_a -> /dev/block/sda9
+lrwxrwxrwx 1 root root 16 1970-03-01 10:01 vbmeta_system_b -> /dev/block/sda10
+lrwxrwxrwx 1 root root 16 1970-03-01 10:01 vendor_boot_a -> /dev/block/sde22
+lrwxrwxrwx 1 root root 16 1970-03-01 10:01 vendor_boot_b -> /dev/block/sde52
+lrwxrwxrwx 1 root root 16 1970-03-01 10:01 vm-bootsys_a -> /dev/block/sde19
+lrwxrwxrwx 1 root root 16 1970-03-01 10:01 vm-bootsys_b -> /dev/block/sde49
+lrwxrwxrwx 1 root root 16 1970-03-01 10:01 vm-persist -> /dev/block/sde66

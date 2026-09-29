@@ -1,0 +1,48 @@
+# =============================================================================
+# TB710FU (Lenovo Xiaoxin Pad Pro GT 11.1 / SM8650Q) 用
+# Droidspaces 対応カーネル config 差分
+#
+# 出典: ACLaniakea/coloros-pad-fixes が公開している
+#         kernel-compat/configs/stock-6.1.128-ab13606743.config   (純正そのまま)
+#         kernel-compat/configs/droidspaces-r3.config              (Droidspaces 版)
+#       この 2 ファイルの実 diff を 2026-09 時点で抽出したもの。
+#       純正 → Droidspaces 版の差分は、ツールチェーン由来の行を除けば
+#       実質このファイルの内容だけである。
+#
+# 使い方: scripts/01-prepare.sh が実機の /proc/config.gz に対して適用する。
+# =============================================================================
+
+# --- 必須: これが無いとコンテナが起動しない ---------------------------------
+CONFIG_SYSVIPC=y                 # kABI パッチ併用が必須（下記注意）
+CONFIG_POSIX_MQUEUE=y            # kABI パッチ併用が必須
+CONFIG_IPC_NS=y                  # コンテナの IPC 分離。無いと致命的
+CONFIG_PID_NS=y                  # コンテナの PID 分離。無いと致命的
+CONFIG_DEVTMPFS=y                # Droidspaces が /dev を組むのに必須
+
+# --- 推奨 -------------------------------------------------------------------
+CONFIG_USER_NS=y                 # Docker の procfs エラー回避
+CONFIG_TMPFS_POSIX_ACL=y         # NixOS 等が使う xattr / ACL
+CONFIG_TMPFS_XATTR=y
+
+# --- モジュール読込ポリシー -------------------------------------------------
+# 純正は y、実機検証済みの Droidspaces 版は n。
+# KernelSU の LKM と自前モジュールを確実に読ませるための変更。
+#   ※ 未署名モジュールを許す方向の変更なので、セキュリティは僅かに緩む。
+#   ※ どうしても y に戻したい場合は 01-prepare.sh の cfg -d 行を消す。
+# CONFIG_MODULE_SIG_PROTECT is not set
+
+# =============================================================================
+# 触ってはいけないもの（ABI が壊れて vendor モジュール 289 個が全滅する）
+#
+#   CONFIG_TRIM_UNUSED_KSYMS=y   純正のまま維持
+#   CONFIG_DEBUG_INFO_BTF=y      純正のまま維持
+#   CONFIG_MODULE_SIG=y          純正のまま維持
+#
+# ACLaniakea の実測記録では、TRIM_UNUSED_KSYMS と DEBUG_INFO_BTF のどちらか
+# 一方でも切ると、289 個の Lenovo vendor モジュールが必要とする
+# 3615 個の (シンボル, CRC) 対のうち 1598 件が不一致になり、起動しなくなる。
+#
+# また CONFIG_DEVTMPFS を有効にするのに init/Kconfig を書き換える手順が
+# ネット上に散見されるが、android14-6.1 の GKI では DEVTMPFS に
+# depends on は付いていない（drivers/base/Kconfig）ため不要である。
+# =============================================================================

@@ -1,0 +1,21 @@
+=== フッター無し版のヘッダ確認 ===
+boot magic: ANDROID!
+kernel_size: 35035648
+ramdisk size: 0
+os version: None
+os patch level: None
+boot image header version: 4
+command line args: 
+boot.img signature size: 0
+
+=== fastboot へ ===
+HA28JCTZ	 fastboot
+
+=== 書き込み ===
+Sending 'boot_a' (34220 KB)                        OKAY [  0.931s]
+Writing 'boot_a'                                   OKAY [  0.018s]
+Finished. Total time: 0.986s
+
+=== 再起動 ===
+Rebooting                                          OKAY [  0.000s]
+Finished. Total time: 0.051s

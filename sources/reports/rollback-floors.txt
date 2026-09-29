@@ -1,0 +1,9 @@
+# fastboot 読み取り  2026-09-24T23:18:52+09:00
+
+## stored_rollback_index（防回滚の床。値は Unix タイムスタンプ）
+
+## 主要 var
+current-slot     current-slot: a
+unlocked         unlocked: yes
+slot-count       slot-count: 2
+avb-version      getvar:avb-version                                 FAILED (remote: 'GetVar Variable Not found')
