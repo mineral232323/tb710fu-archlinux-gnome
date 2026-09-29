@@ -226,49 +226,86 @@ fastboot reboot                              # 約 10 秒で純正に戻る
 2. 1 版目の `Image.gz` + DTB 結合が悪さをした（2 版目で純 Image.gz に修正済み）
 3. レギュレータやメモリマップの問題で本当に panic している
 
-### 4-4. 後から得た「壁2 の答え」につながる知見
+### 4-4. 壁2 をどう考えるか（2026-09-29 時点の整理）
 
-停止後に別トラックで得た事実が、仮説 1 を強く支持している。
+停止後に別トラックで得た事実:
 
 - **2026-09-24（Track A）**: この端末の ABL は `vbmeta` の **Chain Partition descriptor** で boot を検証しており、
   **フッター無しのイメージなら検証経路に入らない**（＝素の `mkbootimg` 出力が通る）。AVB は本質的な障壁ではない。
 - **2026-09-29（GitHub 調査）**: 同じ SM8650・同じ Lenovo の **Legion Y700（TB321FU）が mainline 7.1.1 でフル動作**しており、
   その起動方式は **stock ABL 直ブートではなく ESP/UEFI 経由（GRUB + `BOOTAA64.EFI` + `QCOMRAMP.EFI`）**。
-- **ACLaniakea の mainline 可行性ドキュメント**: stock ABL からの直接ブートは **`PreparePlatformHardware()` の壁**がある。
-- 加えて upstream の `sm8650.dtsi` は **8 コア前提**だが実機は **6 コア（SM8650Q）**。
+- upstream の `sm8650.dtsi` は **8 コア前提**だが実機は **6 コア（SM8650Q）**。
   `/memory` と `/reserved-memory` は実機 FDT から移植必須。
 
-→ **「Android のブートフローに mainline カーネルを乗せようとしていたこと」が壁2 の本質**である可能性が高い。
+> **⚠️ 訂正（2026-09-29）**: 「stock ABL 直ブートは `PreparePlatformHardware()` の壁がある」という記述は、
+> **ACLaniakea の mainline 可行性ドキュメントには存在しない**（全文＋リポジトリ全体を grep して 0 件。
+> `GRUB` / `edk2` / `systemd-boot` / `UEFI` も同文書には一切出てこない）。
+> 同ドキュメントが実際に述べているのは「Android/GKI の boot・init_boot・vendor_boot・dtbo・AVB の役割」、
+> 「初版 DTS のスコープ」、「サブシステムを開ける順序」、「6 コアの扱い」、「memory の移植」であり、
+> **起動経路の代替案（ESP/UEFI/GRUB/ABL 置き換え）には触れていない。**
+> したがって `PreparePlatformHardware()` は**出典未確認の情報**として扱い、判断の根拠にしないこと。
+> （ESP/UEFI/GRUB の話は TB321FU / GUF296 側の別ソース由来。）
 
-### 4-5. 次の一手（優先順）
+**現時点の作業仮説**: mainline カーネルを Android の `boot` スロット（GKI 分割レイアウト）で起動しようとすると、
+ABL が期待する「Android カーネル」との噛み合わせで早期に落ちている可能性がある。
+一方 TB321FU は UEFI 経由でこの噛み合わせ自体を回避している。
+**これはあくまで仮説であり、実機では未検証**（§4-6 の手順で切り分ける）。
 
-1. **起動経路を ESP/UEFI（GRUB）に切り替える** — 第一候補。
-   TB321FU の成果物（`boot.img.7z` = UEFI / `grub.img.7z` = FAT ESP に `BOOTAA64.EFI` + `QCOMRAMP.EFI` + `Image` + DTB /
-   `rootfs.img.7z`）と同じ構成を topaz 向けに作る。ABL を書き換えないので 2026-07 の教訓とも両立する。
-2. 並行して **壁2 の切り分けを 1 回だけやる**（安価で情報量が大きい）:
-   ```bash
-   fastboot erase dtbo                                 # バックアップは firmware/dump/dtbo_a.img にあり
-   fastboot flash boot_b        topaz-test-boot2.img    # 純 Image.gz + busybox initramfs
-   fastboot flash vendor_boot_b topaz-test-vendor_boot.img
-   fastboot flash vbmeta_b      vbmeta_disabled.img
-   fastboot --set-active=b && fastboot reboot
-   # 45 秒待って adb / fastboot を観察。落ちたら:
-   fastboot --set-active=a && fastboot reboot
-   # Android 起動後「何もする前に」root で:
-   su -c 'cat /sys/fs/pstore/console-ramoops-0 > /data/local/tmp/c.log'
-   ```
-   ※ Android が pstore を上書きする前に読むこと。失敗するなら TWRP 経由が代替。
-   ※ 復旧: `fastboot erase dtbo` → `firmware/dump/dtbo_a.img` を書き戻し → `--set-active=a`
-3. **DTS を TB321FU（GUF296）のものを雛形に作り直す** — 同じ Lenovo・同じ SM8650 の実機動作例。
-   6 コアの扱い（論理番号で `cpu6`/`cpu7` を消さない。実機 FDT から `reg`/MPIDR を取る）に注意。
-4. ファームウェア配置（`SpendyYT/linux-firmware-tb710fu` に WiFi BDF / BT / AudioReach トポロジが揃っている）
+### 4-5. 実機の起動・復旧について確定していること（2026-09-29 追記）
+
+以下はすべて `ACLaniakea/coloros-pad-fixes` の `kernel-compat/刷机事故与救援手册.md` に
+**実機で 2 回実証された記録**として残っている（自作カーネルを焼く過程で得た知見）。
+
+| 事実 | 内容 |
+|---|---|
+| **`fastboot boot` は stock イメージでは使えない** | `Sending 'boot.img' FAILED (Status read failed (No such device))` で転送中にデバイスが落ちる。原因は GKI のラムディスク分割（stock `boot.img` は `ramdisk size: 0` で、実体は `init_boot` / `vendor_boot` 側） |
+| **ただし自作イメージは self-contained** | 手元の `topaz-test-boot2.img` は **ramdisk 657,840 B 入り**（`unpack_bootimg` で確認）。`topaz-boot-cat.img` はさらに DTB も結合されている（サイズ差 135,467 B = `sm8650-lenovo-topaz.dtb` と一致）。**「self-contained なら `fastboot boot` が通るかもしれない」という未検証の道が残っている** |
+| **スロット B は Android の試験田にならない** | この端末は **Virtual A/B**（`ro.virtual_ab.enabled=true`、lpdump に `virtual_ab_device`）。`super`(19GB) の `_b` 論理分区はメタデータに宣言があるだけで **Extents が空** → slot B で Android を起動すると `DM_DEV_STATUS failed for system_b` → `Kernel panic - not syncing: Attempted to kill init!`（※Android を起動する場合の話。自前 initramfs の Linux なら事情が異なる可能性はあるが未検証） |
+| **物理パーティションの A/B 差分は `boot` だけ** | 他の 33 個（abl / aop / … / vbmeta_system / vendor_boot 等）は A と B で同一内容 |
+| **pstore は生きている** | `/sys/fs/pstore/console-ramoops-0` に前回起動の console ログが残る（実証済み）。失敗したら**最初にこれを読む**。読む前に再起動を繰り返すと上書きされて消える |
+| **救援 fastboot の見分け方** | `getvar partition-size:boot_a` が **0 / unknown**、`max-download-size` が不明、`set_active a` が `FAILED (Invalid Slot)`。この状態では書き込み不能。`fastboot reboot bootloader` で明示的に再進入して再判定する |
+| **EDL 単一パーティション復旧** | `boot_a` を 9008 で書き戻す。座標は **LUN 4 / start_sector 112006 / 24576 セクタ / セクタ 4096 B（96MB）**、全行程 約 3 分、データ損失なし（**2 回実証済み**） |
+| **復旧の決め手は `fastboot set_active a`** | `boot_a` を書き戻すだけでは不十分。`slot-unbootable:a` を yes→no、retry-count を 6→7 に戻すこの 1 行が本質 |
+| **ファイアホースローダは手元にある** | `~/products/tb710fu-linux/firmware/stock_pkg/image/xbl_s_devprg_ns.melf`（**1,573,224 B** = 救援手册の `bin/9008/prog_firehose_ddr-TB710FU.melf` と同サイズ）sha256 `e2a31369975295309b5a75a640eb8776a6c2d99cb47c986850638f4773a5fab0` |
+| **パネル初期化は目標ではない** | 初期段階では DPU・GPU・パネル・タッチを切り、pstore / UART / USB gadget でログを取る。誤った DSI コマンドは無表示・画面化け・異常消費電力の危険がある |
+
+**実験の規律（これも実証済みの教訓）**
+1. 実験前に `~/tb710fu-work/kernel-backup/` に検証済み boot イメージがあることを確認する
+2. 焼いたら**初回の失敗で即座に 音量下 + 電源 で fastboot へ強制進入**する。
+   6 回のリトライを使い切るとスロットが `unbootable` になり「救援 fastboot」に落ちて EDL が必要になる。
+   リトライ前ならセッションは完全で `fastboot flash boot_a` だけで戻せる
+3. 復帰後は**まず pstore を読む**。再起動を繰り返して証拠を消さないこと
+
+### 4-6. 次の一手（2026-09-29 改訂）
+
+1. **`fastboot boot`（書き込みゼロ）を self-contained イメージで試す** — 最優先・低リスク。
+   救援手册が「ramdisk を結合すれば通るかも」と残した未検証の道で、成功すれば以後の実験がすべて安全になる。
+   `topaz-boot-cat.img`（Image.gz + DTB + initramfs）と `topaz-test-boot2.img` が候補。
+2. **起動経路を ESP/UEFI（GRUB）へ切り替える** — 本命。TB321FU の成果物と同構成を topaz 向けに作る。
+   ABL を書き換えないので 2026-07 の文鎮の教訓と両立する。
+   （具体的な UEFI ペイロードの入手性・ESP の置き場所・書き込み手順は 2026-09-29 セッションで並行調査中）
+3. **DTS を作り直す**（ACLaniakea 文書の推奨に従う）
+   - ファイル名は同文書の推奨に合わせるなら `sm8650q-lenovo-tb710fu.dts`
+   - 初版スコープは ①model/compatible・chosen・aliases ②正確な memory/reserved-memory ③boot CPU・GIC・timer・PSCI
+     ④RPMh・基本 regulator/clock/interconnect ⑤TLMM・UART ⑥UFS か USB の最低 1 本 ⑦ramoops/pstore ⑧**残りは全部 `disabled`**
+   - **最初は boot CPU のみ**で起動し、ログを見てからセカンダリ CPU と cpufreq を 1 つずつ開放する
+     （順序: セカンダリCPU/CPUFreq → UFS と安定 rootfs → USB gadget/host → PMIC・電池(読取専用) → パネル → GPU → WiFi/BT → 音声 → 休眠 → カメラ/ペン）
+   - `cpu6`/`cpu7` を**論理番号で消さない**。実機 FDT から `reg`/MPIDR・電源域・周波数域（`policy0/1/3/5` の 4 域）を取って判断する
+   - `/memory`・`/reserved-memory`（ramoops、SMEM/TZ/hyp/remoteproc carveout、`no-map`）は実機 FDT から丸ごと移植
+   - パネル・DPU・GPU・タッチは初期 `disabled`（ログ経路の確保が最優先）
+4. **ログ経路の整備**: pstore を第一手段とし、可能なら initramfs に USB gadget（CDC-ACM か adb）を足す。
+   現在の自作 initramfs は busybox の `sh` に落ちるだけで console は `ttyMSM0`（物理 UART 未接続）なので、
+   このままでは「起動したかどうか」を目視できない
+5. ファームウェア配置（`SpendyYT/linux-firmware-tb710fu`）
    - `qcom/sm8650/xiaoxin/gt/…`、`ath12k/WCN7850/hw2.0/board-2.bin`、`qca/hmtbtfw20.tlv`、`tplg/Lenovo-TB710FU-tplg.bin`
-5. パネルドライバ自作（NT36532。NT36523 とは別物。GUF296 の `panel-novatek-nt36523.c` が参考）
-6. 上流投稿（topaz / TB321FU の DTS は patchwork に投稿が無い。ローカルで固まれば `dtbs_check` を通して投稿できる）
+6. パネルドライバ自作（NT36532。NT36523 とは別物。GUF296 の `panel-novatek-nt36523.c` が参考）
+7. 上流投稿（topaz / TB321FU の DTS は patchwork に投稿が無い。ローカルで固まれば `dtbs_check` を通して投稿できる）
 
 **やってはいけないこと（過去の教訓）**
 - ABL の書き換え（2026-07 の文鎮要因）
-- stock `boot_a` の上書き
+- stock `boot_a` の上書き（唯一の起動可能スロット。実験は必ず復旧手段とセットで）
+- 6 回のリトライを使い切るまで放置する（救援 fastboot 行き）
+- `super` のメタデータを触る（移植システムの本体。B 槽に論理分区を灌すのも同じ理由で不可）
 - 未来日付の rollback index
 - OTA の適用
 
@@ -482,3 +519,78 @@ nvme1n1p7 (/mnt/ssd-ro)                 laptop-backup パーティション（ex
 - ColorOS 移植 + 自作カーネル: `ACLaniakea/coloros-pad-fixes`
 - ROM / EDL: `miner7222/LTBox`、`morannlx/adnroid_device_TB710FU_recovery`（TWRP）、
   https://mirrors.lolinet.com/firmware/lenowow/2025/Yoga_Tab_2025/TB710FU_CN/
+
+---
+
+## 9. 実機実験記録（2026-09-29）— UEFI 起動ルートの検証と復旧
+
+この章は、2026-09-29 に**実機で実際に試して確定したこと**の記録。失敗も含めて残す。
+
+### 9-1. 実機操作の確定事項
+
+| 項目 | 内容 |
+|---|---|
+| `fastboot boot` | **未サポート**。`Booting FAILED (remote: 'unknown command')`。転送自体は成功するので USB の問題ではない。**書き込みゼロの検証は原理的に不可能** |
+| **slot B は罠** | `set_active b` で slot B が起動失敗すると、リトライを使い切って**救援 fastboot** に落ちる。`set_active b` は二度と使わない |
+| 救援 fastboot の見分け | `current-slot` / `slot-*` が `GetVar Variable Not found`、`partition-size` が 0、`set_active` が `Invalid Slot`、`erase` も `FAILED (Check device console.)` |
+| **EDL 復旧（実証済み）** | ① 9008 に入る ② `edl w boot_a <純正>` ③ `edl reset` ④ **通常の fastboot に戻る** ⑤ **`fastboot set_active a`** ← 決め手（`slot-unbootable:a` を yes→no、retry を 6→7） ⑥ `fastboot reboot` |
+| EDL の座標 | `boot_a` = **LUN 4 / start_sector 112006 / 24576 セクタ / セクタ 4096 B**。書き込み ~40MB/s |
+| **EDL には root 権限が要る** | `05c6:9008` に udev ルールが無く一般ユーザーでは `Permission denied`。**udev を汚さずに** `docker run --privileged --pid=host alpine nsenter -t 1 -m -- <venv>/bin/edl ...` で root 実行するのが安全 |
+| キー操作 | 電源+音量下（長押し）= 強制電源オフ ／ 電源+音量上 = fastboot ／ **電源+音量下（押しながら起動）= FFBM** |
+| FFBM | 赤文字で「Keep Pressing both power and volume down key together to force power off device」+ 左下 `==> FFBM`。工場モードで**危険はない**。長押しで電源オフ |
+| ケーブル | 不良ケーブルだと fastboot が無反応/途中で停止する。`getvar max-download-size` が `805306368` を返すかで健全性を判定できる |
+| 実験の規律 | 初回の失敗で**即** 音量上+電源 で fastboot に入り、純正を焼き戻す。6 回のリトライを使い切ると EDL が必要になる |
+
+> 状態判定は `~/products/tb710fu-linux/collect/device-state-monitor.sh` で機械化した
+> （`adb` / `fastboot` / `edl` / `absent` を分類して遷移を記録。`--expect adb --timeout 300` で待機もできる）。
+
+### 9-2. UEFI 起動ルートで分かったこと
+
+| 検証 | 結果 |
+|---|---|
+| topaz が `getvar kernel` に `uefi` を返すか | ✅ **返す**（UEFI 方式の前提は成立。`boot_a` 96MiB / `super` 19GiB / `uefi_a,b` 5MiB も TB321FU と一致） |
+| **topaz 自身の `uefi_a` を payload に** | ❌ **動かない**。`uefi_a` は XBL チェーンの **DXE ボリューム**（"security core" が `BuildHob` → `Loading DxeCore` する構成）で、XBL の PEI が用意する HOB 環境が前提。BootShim で直接ジャンプしても即死する |
+| **Y700 (TB321FU) の Project Mu FD** | **slot B でのみ動く**。白画面になり、**黒背景に白文字の UEFI コンソール出力**を確認（＝UEFI が走っている） |
+| 同じ UEFI・同じ ESP を **slot A** で | ❌ **5 秒で fastboot に戻る**（白画面すら出ない）。**スロットが決定的な変数**（`vbmeta` の flags は A/B とも `0x0` で差が無い） |
+| カーネルまで到達したか | ❌ **未到達**。USB gadget が出ず、ESP に書き出すはずの `bootlog.txt` も無い（ESP はビルド時のまま） |
+
+### 9-3. 観測手段の制約（重要）
+
+この端末では**「どこまで進んだか」を見る手段がほぼ無い**ことが分かった。
+
+| 手段 | 使えるか | 理由 |
+|---|---|---|
+| 画面 | ❌ | Y700 FD のパネル設定が 1600x2560 固定で、topaz の 3200x2000 dual-DSI と不一致。文字が極小・ぐちゃぐちゃで、スマホのカメラでも読めない |
+| pstore (ramoops) | ❌ | Android が起動した瞬間に上書きされる（105KB 全部 Android のログだった） |
+| USB gadget | △ | initramfs に仕込んだが出現せず＝Linux 未到達の証拠にはなる |
+| ESP への bootlog 書き出し | △ | カーネルが動けば書かれる。今回書かれていない＝未到達の証拠。読み出しには EDL か Android root が要る |
+| UEFI コンソール | △ | 描画はされている（白文字）が解像度が合わず読めない |
+
+→ **次に必要なのは「GRUB が走ったか」「カーネルが起動したか」を確実に残す仕組み**。
+例えば ESP に `grubenv` を置いて `save_env` で書き込ませる（GRUB 到達の証明）、
+あるいは DTB を実機の `live.dts` から作り直して reserved-memory の不一致を潰す、など。
+
+### 9-4. このセッションで作ったツール
+
+```
+~/products/tb710fu-linux/
+├── uefi/
+│   ├── build-uefi-payload.sh     FV + BootShim スタブ → boot.img（FV 差し替え用）
+│   ├── build-esp-qcomramp.sh     TB321FU 方式の ESP (FAT32) を作る
+│   ├── build-bootimg.sh          self-contained な boot.img（fastboot boot 検証用）
+│   ├── qcomramp.cfg              topaz 固有の direct boot 設定（reserved-memory は実測）
+│   ├── grub-chainload.cfg        目視判定用（timeout=30 + 極端な配色）
+│   └── refs/                     Y700 の boot.img / 抽出した EFI 部品
+├── recovery/
+│   ├── edl-recover.sh            EDL 復旧（--check / --dry-run / --with-boot）
+│   └── fastboot-unstick.sh       救援 fastboot から EDL なしで抜けられるか試す
+├── collect/
+│   ├── fetch-device-facts.sh     読み取り専用の事実吸い出し（FDT/CPU/memory/pstore）
+│   ├── grab-pstore.sh            Android 起動の瞬間に pstore を掴む
+│   └── device-state-monitor.sh   状態分類の監視（adb/fastboot/edl/absent）
+└── initramfs/                    initramfs（ESP への bootlog 書き出し + USB gadget + ログ収集）
+```
+
+カーネルは initramfs 内蔵 + UFS(`SCSI_UFS_QCOM`) / USB gadget(`USB_CONFIGFS` 等) 組み込みで
+このマシンで再ビルドできることを確認済み（`make O=build ARCH=arm64 LLVM=1 -j16 Image`、
+clang 22.1.8。release は `7.2.0-g45c13f3f9e3b-dirty`）。

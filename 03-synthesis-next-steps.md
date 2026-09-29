@@ -88,10 +88,13 @@
        UFS か USB の片方・ramoops、**他は全部 disabled**）。
 3. [ ] ファームを SpendyYT から取得し配置パスを確定（`qcom/sm8650/xiaoxin/gt/…`、
        `ath12k/WCN7850/hw2.0/board-2.bin`、`qca/hmtbtfw20.tlv`、`tplg/Lenovo-TB710FU-tplg.bin`）。
-4. [ ] **起動経路の再検討**: stock ABL 直ブートは `PreparePlatformHardware()` の壁がある。
-       TB321FU は **GRUB + ESP（`BOOTAA64.EFI` + `QCOMRAMP.EFI`）**で Linux を起動している。
+4. [ ] **起動経路の再検討**: stock ABL 直ブートでカーネルが即死する件は、
+       TB321FU の **GRUB + ESP（`BOOTAA64.EFI` + `QCOMRAMP.EFI`）** 方式が参考になる。
        これは「ABL を書き換えない」という 7 月の教訓と両立できる可能性が高いので、
        **ESP/UEFI 経由の道を第一候補にする**（ROCKNIX ABL の書き換えは次点）。
+       > 注（2026-09-29 訂正）: 「stock ABL 直ブートは `PreparePlatformHardware()` の壁がある」という記述は
+       > **ACLaniakea の mainline 可行性ドキュメントには存在しない**（全文 grep で 0 件）。出典未確定のため、
+       > 事実として扱わないこと。詳細は `TB710FU-統合ドキュメント.md` の §4-4 を参照。
 5. [ ] パネルは NT36532 用に自作（このリポジトリの skill にテンプレあり）。
       実例として GUF296 の `panel-novatek-nt36523.c` が参考になる（NT36523 と NT36532 は別物）。
 6. [ ] 上流投稿の余地: topaz / TB321FU の DTS は patchwork に**投稿が無い**ので、
