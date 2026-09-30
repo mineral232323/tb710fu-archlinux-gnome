@@ -1366,3 +1366,88 @@ abl-log/logfs-after-uefitest.img     UEFI テスト後の LOGFS（空である�
 abl-log/logfs-before-uefitest.img    テスト前の LOGFS
 uefi-patch/y700-fd-topaz.bin         パッチ版 FD 本体（差分3バイト）
 ```
+
+---
+
+## 17. 追記（2026-10-01 未明）— UEFI 観測の全滅と UART への収束
+
+### 17-1. UEFI のログを取る試み（失敗）
+
+`uefiplatLA.cfg` の以下を有効化した FD を作って実機テスト:
+
+```
+EnableShell = 0x1                    （Shell に入る）
+NumActiveCores = 6
+EnableLogFsSyncInRetail = 0x1        （LOGFS へ同期）
+UARTLogBufferSize = 0x19000          （★コメントアウトを解除＝ログバッファ有効）
+EnableUefiSecAppDebugLogDump = 0x1   （TZ ログ）
+```
+
+**結果: LOGFS は完全に空のまま**（差分 0 バイト、ファイルなし）。
+cfg の注記 `## NOTE: Ensure logfs bin is flashed from /Tools/binaries ##` の通り、
+**logfs は専用ツールで整形したバイナリを焼く必要があり、普通の FAT12 では認識されない** と判断。
+
+### 17-2. 試して失敗した観測手段（まとめ）
+
+| 手段 | 結果 | 理由 |
+|---|---|---|
+| 画面を読む | ✗ | パネル解像度不一致（UEFI は kirby/lapis の解像度、topaz は 3200x2000）で文字が極小。50MP のカメラでも焦点距離が足りず読めない |
+| USB キーボード | ✗ | UEFI が USB ホストモードにならず、VBUS が出ない（＝デバイスモードのまま） |
+| HDMI / DP 出力 | ✗ | DP Alt Mode も立ち上がらない |
+| LOGFS ログ | ✗ | 専用フォーマットが必要 |
+| `startup.nsh` 自動実行 | ✗ | ESP のルートに置いたが実行されず（fs0 でない / `-nostartup` の可能性） |
+| `pstore` / `ramoops` | ✗ | カーネルが ramoops 初期化前に死ぬため痕跡なし |
+
+**ただし「UEFI が動いている」証拠はある**（§15 の対照実験）:
+`EnableShell` の1バイトを 1→0 に変えただけで画面の挙動が「黒地に白文字」→「真っ白」に変化した。
+**ABL は FD 内の cfg を読めない**ので、これは **UEFI が cfg を読んで動いている証明**。
+
+### 17-3. ★ UART が最強の観測手段（ピンまで特定）
+
+`live.dts` の `stdout-path` が **デバッグ UART を明示**していた:
+
+```
+stdout-path = "/soc/qcom,qupv3_2_geni_se@8c0000/qcom,qup_uart@89c000:115200n8"
+```
+
+そして **mainline の `sm8650.dtsi` では、そのアドレスのノードがこう定義されている**:
+
+```dts
+uart15: serial@89c000 {
+    compatible = "qcom,geni-debug-uart";     // ★ デバッグ UART そのもの
+    ...
+};
+```
+
+**我々の topaz DTB も既に一致している**:
+```
+serial0 = "/soc@0/geniqup@8c0000/serial@89c000"
+stdout-path = "serial0:115200n8"
+```
+
+**→ UART を取れば ABL / XBL / UEFI / mainline カーネルの全部が同じ線に出る。**
+
+**ピン（`qupv3_se15_2uart`）**:
+
+| 信号 | GPIO | 接続先 |
+|---|---|---|
+| **TX** | **GPIO30** | USB-UART アダプタの **RX** |
+| **RX** | **GPIO31** | USB-UART アダプタの **TX** |
+| GND | 基板 GND | アダプタ GND |
+
+**⚠️ レベルは 1.8V**（5V/3.3V を直結すると SoC を壊す）。1.8V 対応の USB-UART か、
+レベルシフタを挟むこと。**115200 8N1**。
+
+（他の UART: `qupv3_se14_4uart` = gpio24-27〔4線〕、`qupv3_se7_2uart` = gpio62/63 は周辺機器用）
+
+### 17-4. 次にやること
+
+1. **分解写真を探す**: `TB710FU` / `Xiaoxin Pad Pro GT` / `TB321FU`(Y700) の分解記事・修理動画に
+   **テストパッドの写真**があることが多い（GPIO30/31 のラベルや、SoC 近くの小さいパッド）
+2. 見つからなければ **背面を開けて基板を撮影**（カメラはこの距離なら問題ない）→ 写真から判断
+3. **1.8V USB-UART** を接続 → コンソール取得
+
+**まだ試していないソフト側の道**:
+- `startup.nsh` を `logfs` / `rawdump` / `boot_b` にも置く（fs0 をカバーする）
+- `DisplayDxe.efi` のパネル XML を topaz 用に書き換えて FFS を再構築（UEFITool）
+- `build_cfg/sm8650.json` を自作して正規リビルド
