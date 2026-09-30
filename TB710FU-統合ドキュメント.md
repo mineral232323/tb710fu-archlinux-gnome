@@ -803,24 +803,22 @@ TB710FU（SM8650Q）へ移植したもの。**SoC をまたぐ移植**なので�
 - `retry 7→6`（＝カーネルは起動した）ので、**鎖自体は通っていた**と判断できる
 - 正しい路線Aは「GKI ラムディスクを保ったまま、init をフックする」形（KernelSU/Magisk と同じ）
 
-### 12-4. 【重要】ABL は我々の mainline イメージを1秒未満で拒否している
+### 12-4. 【訂正】「1秒未満で拒否」は測定アーティファクトだった
 
-USB を**1秒刻み**で観測したところ、デバイスは **40秒間ずっと fastboot のまま**で、
-USB が消える時間が**サブ秒**だった。つまり:
+当初「ABL が我々のイメージを1秒未満で拒否している」と書いたが、**これは誤り**。
+1秒刻みで観測した時点で **`getvar` が全て空**（＝すでに**救援 fastboot**）であり、
+**起動を試みていない状態を測っていた**。つまり証拠になっていない。
 
-- **カーネルは走っていない**（ABL がイメージを受理していない）
-- 失敗は**瞬時**で、ABL が自動でリトライを消費し、使い切ると**救援 fastboot** に落ちる
+正しい事実:
+- 起動を試みた場合は `slot-retry-count` が減る（実測: 7→6）
+- 失敗は**数秒以内**（10秒刻みの観測で fastboot に戻っている）が、正確な時間は未測定
+- 救援 fastboot は `getvar` 全滅 + `reboot` 不能で判定できる（これは確立済み）
 
-**救援 fastboot の見分け方（今回確立）**:
-```
-fastboot getvar max-download-size / current-slot / partition-size:boot_a  → 全部 空
-fastboot reboot → 何も起きず fastboot のまま
-```
-→ この状態は **EDL でしか復旧できない**（`edl w boot_a` + `edl w dtbo_a` + `setactiveslot a` + `reset`）。
-
-**次の仮説**: Droidspaces カーネルの boot.img は **`ramdisk size: 0`** で、それで起動した ✓。
-一方こちらは **非Android の busybox ramdisk** を入れている。**ABL がそれを拒否している**可能性が高い
-→ **ramdisk 無し**（カーネルに initramfs を内蔵済み）で焼き直すのが次の一手。
+正しい測定手順（次回）:
+1. **正常な fastboot** であることを検証（`getvar max-download-size` が答えること）
+2. `set_active a` で **retry=7 を確認**
+3. **再起動の前に**1秒刻みの監視を開始する
+4. 再起動して USB が消えている時間を測る（瞬時 = 拒否 / 数秒 = カーネルが動いた）
 
 ### 12-5. 副産物（今日確定した技術的事実）
 
@@ -832,3 +830,55 @@ fastboot reboot → 何も起きず fastboot のまま
 | 端末の vbmeta 署名鍵 | **AOSP testkey**（`2597c218aae470a130f61162feaae70afd97f011`）。秘密鍵は手元（`signing/testkey_rsa4096.pem`）にあり、**再署名可能** |
 | `init_boot` の中身 | `kernel_size: 0` + ramdisk のみ（Android 13+ の GKI ラムディスク格納先）。UFS/USB などのモジュールもここ |
 | 復旧手順（実証） | EDL で `boot_a`/`dtbo_a` を書き戻し → `setactiveslot a` → `reset` → **そのまま Android が起動**（`set_active` すら不要なことがある） |
+
+### 12-6. 【朗報】ABL のコードを展開してロジックを直接読めるようにした
+
+`abl_a` は ELF だが**中身が圧縮**されていて（エントロピー 7.964/8.0）オフラインでは読めなかった。
+しかし **ELF のセグメント内 offset 4216 に LZMA ブロック**があり、`lzma.decompress(data[4216:],
+format=FORMAT_ALONE)` で **671,944 バイトに展開できた**（文字列 2,568個）。
+
+```python
+import lzma
+d=open('abl.elf','rb').read()
+open('/tmp/abl_decomp.bin','wb').write(lzma.decompress(d[4216:], format=lzma.FORMAT_ALONE))
+```
+
+**ビルドパスも判明**: `/home/buildslave/jenkins_build/**topaz_w_mp_row_wifi_db**/.../QcomModulePkg/...`
+＝この ABL は ROW/WiFi 版 topaz 用。
+
+**リージョンチェックの正体（コード内の文字列で確定）**:
+```
+"The current system is not compatible with hardware.The device will power off automatically "
+"region is not match,shutdown device!"          ← 判定メッセージ
+"GetBoardRegion gpio %d = %d"                   ← 基板のリージョンを GPIO で読む
+"readcountry from devinfo: %a" / "DevInfo.device_info_region.region:%a"
+" androidboot.region=" / " androidboot.countrycode="
+```
+→ **ABL は「基板のリージョン（GPIO ストラップ＝この個体は CN）」と「イメージ側のリージョン」を照合**し、
+不一致なら電源を切る。**2026-09-30 の実機での発見（`vendor_boot` の `.ROW`→`.PRC` で直った）が
+ABL のコードで裏付けられた。**
+
+**カーネル/DTB 読み込みのロジック（文字列から読める）**:
+```
+"Kernel mode check 32/64: KernelLoadAddr->magic_64 (%x) KERNEL64_HDR_MAGIC = %x"
+"Single appended DTB found" / "Not the single appended DTB"
+"DTB offset is incorrect, kernel image does not have appended DTB"
+"Kernel size is over the limit"                     ← ★サイズ上限が存在する
+"Not Enough space left to load kernel image"
+"Patched kernel detected"
+"Boot image header OS version == 0"
+"the input data is not a gzip package."
+"Decompressing kernel image failed!!!"
+"Kernel Size 1/2/Actual: 0x%x" / "Kernel Load Address: 0x%x"
+```
+
+**分かったこと**:
+- ABL は **appended DTB を扱える**（"Single appended DTB found"）→ caihong 方式は理にかなっている
+- **カーネルサイズ上限がある**。動作実績のあるイメージは全て **35MB 前後**
+  （純正 .070=35.4MB / .082=35.6MB / Droidspaces=35.0MB）に対し、**我々の mainline は 42.4MB**
+- `os_version` は**全イメージで 0**（純正も含む）なので原因ではない
+- boot ヘッダは全イメージで同一（hdr 4 / hdr_size 1584 / sig 0）なので原因ではない
+
+**次の一手**: ABL 自身のログを読む。この端末は `LOGFS` パーティションを持ち（UEFI 設定の
+`SpecialLogPartition = "LOGFS:\"`）、ABL もログを残すはず。**EDL で `logfs` と `misc` を吸い出せば、
+拒否理由がそのまま書かれている可能性が高い。**
