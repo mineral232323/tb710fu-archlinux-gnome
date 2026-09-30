@@ -1451,3 +1451,11 @@ stdout-path = "serial0:115200n8"
 - `startup.nsh` を `logfs` / `rawdump` / `boot_b` にも置く（fs0 をカバーする）
 - `DisplayDxe.efi` のパネル XML を topaz 用に書き換えて FFS を再構築（UEFITool）
 - `build_cfg/sm8650.json` を自作して正規リビルド
+
+（追記 2026-10-01）— UEFI 再起動と写真撮影の実施
+
+`uefi-topaz-log.img`（EnableShell=0x1）を boot_a に焼いて再起動。
+- USB は 2分半以上 fastboot に戻らず（UEFI が制御を保持、§16 と同じ）
+- 画面は**黒地に白文字の UEFI コンソール**（写真撮影 OK。ただし解像度不一致で文字は読解不能＝既知の制約）
+- 復旧: 電源+音量下（強制オフ）→ 電源+音量上（fastboot）→ 純正 boot_a 書き戻し → set_active a → Android 復帰（hash 照合一致）
+- pstoredump は ESP（TOPAZBOOT）のまま（Android 起動には影響なし＝この状態がデフォルト化している）
