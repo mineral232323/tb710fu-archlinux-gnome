@@ -1032,3 +1032,89 @@ UFS/USB + ramoops のみ、他は全部 off）にすれば:
 | **recovery の adb** | **使えない**（`adbd` が SELinux context エラーで SIGABRT）。ただし **fastbootd (`18d1:d001`) は使える** |
 | **root の復活** | KernelSU Next (LKM) を `init_boot` に焼くだけ。アンチロールバックは無関係 |
 | **ABL のコード** | `abl.elf` 内 offset 4216 の LZMA を展開すると 671KB のコード＋2,568文字列（判定ロジックが読める） |
+
+---
+
+## 15. 追記（2026-09-30 夕方）— 進捗確認と「最小構成カーネル」の制作
+
+### 15-1. 進捗確認で判明した「文書の誤り」2 点（訂正）
+
+**① §13-2 の「5秒 = CONFIG_PANIC_TIMEOUT=5」は誤り。**
+我々のビルド（`linux/build/.config`）は **`CONFIG_PANIC_TIMEOUT=0`**。「パニック→5秒後に自動再起動」の想定は成り立たない。
+したがって観測された「約5秒で fastboot に戻る」は **panic_timeout ではなく、ファーム／ハイパーバイザ要因のリセット**（15-4）と解釈すべき。
+
+**② §14-2 の「mainline は最初の1秒以内に死んでいる」は根拠が弱い。**
+pstore を読んだのは **Android に復帰した後**で、Android のカーネルが起動時に ramoops を自分のログ（`console-ramoops-0` 122KB、6.1.128 のみ）で上書きしている。
+§14-2 の表に見えているのは「mainline の痕跡が無い」のではなく「**Android が上書きした後のログ**」。よって「1秒以内に死亡」は断定できない。
+（デバイスは「起動して数秒後にリセット」されている可能性が高い）
+
+### 15-2. logfs は空だった（§12-6 の調査線はクローズ、ただし新たな観測路に転用）
+
+`~/tb710fu-work/abl-log/logfs.img`（8MB、EDL 吸い出し）を解析:
+- 非ゼロバイトは先頭 497 バイトのみ（FAT12 のブートセクタ文字列だけ）
+- → **ABL は LOGFS にログを残していない。「LOGFS から拒否理由を読む」は不要**
+
+一方「**空 = 誰も使っていない安全なスクラッチ領域**」であることが判明。
+ramoops と違い **リセットで消えない**（DRAM ではない）ため、**initramfs が dmesg を生で書く観測チャネルに転用**した（15-5）。
+
+### 15-3. 最小構成カーネル（§14-3 の②）— 制作結果
+
+スクリプト: `tools/topaz-minimal.sh`（リポジトリに追加。`--build` / `--no-init-patch` 付き）
+
+| 項目 | 参照（全部入り） | 最小構成 |
+|---|---|---|
+| config 行数 | 4,924 | **2,096**（591 シンボル無効化） |
+| Image サイズ | 42,301,952 bytes | **22,532,608 bytes（約47%減）** |
+| boot.img | topaz-routeB-noramdisk.img 42.4MB | **topaz-min.img 22.7MB** |
+
+- 他 SoC 43 個の ARCH を無効化 → pinctrl/PHY/SCSI HBA/USB ホストが芋づる式に消える
+- 巨大サブシステム（DRM/FB/SOUND/MEDIA/WLAN/BT/PCI/MMC/HID/THERMAL/各種 FS）を無効化
+- **観測チャネルはビルドインで死守**: UFS(SCSI_UFS_QCOM + PHY_QCOM_QMP_UFS)、USB gadget(configfs+ACM)、VFAT/EFI partition、PSTORE_RAM/CONSOLE/PMSG、GENI serial console
+- 産物: `uefi/out/topaz-min-Image` / `topaz-min.dtb` / `topaz-min.img`、`linux/build-min/`（作業ツリー。参照の `build/` は触っていない）
+
+### 15-4. 新事実: 5秒リセットの候補と、この構成で「できないこと」
+
+**watchdog 説は DTS で否定された。**
+- downstream DT（dtb_0.dtb 等）に APSS watchdog ノード無し。PMIC PON（pon@1300, `qcom,pmk8350-pon`）にも wdt 子ノード無し。
+- mainline 側も pmk8550.dtsi の pon は pwrkey/resin のみ。
+- → `qcom-wdt` / `pm8916-wdt` は**バインド先が無い**（=m のままでも影響なし）。
+- 残る候補は Gunyah ハイパーバイザ側の watchdog（downstream の `qcom,gh-watchdog`）や ABL の内部タイマー。**mainline 側から直接握る手段は今のところ無い**。
+
+**USB gadget 経路は最小構成では期待できない。**
+- `QCOM_PMIC_GLINK` は **`depends on DRM`**（DP altmode のため）。DRM を落とした本構成では有効化不可。
+- この端末の DTS は `dr_mode="otg"` + `usb-role-switch` + pmic_glink 接続なので、ロールスイッチ無しでは **UDC が生えない**。
+- → 15-5 の **logfs 観測路が本命**。ガジェットは「出たらラッキー」程度。
+
+### 15-5. initramfs の観測性修正（`init.orig` にバックアップ）
+
+元の init は最後に無条件で `exec /bin/sh` する。この端末には UART が繋がっておらず、コンソールが開けない場合 `sh` は即 exit → カーネルは "Attempted to kill init" で停止 → ハング → 数秒後にファーム要因のリセット。**このため「起動できても見えずに死ぬ」状態だった。**
+
+修正内容（`tools/topaz-minimal.sh` が適用、再実行でも冪等）:
+1. **logfs へ dmesg を生書き出し**（本命）: `/sys/class/block/sd*/uevent` から `PARTNAME=logfs` を探し、先頭に `TOPAZ-LOGFS v1` マジック＋dmesg を書く。Android 復帰後に
+   `adb shell su -c 'dd if=/dev/block/by-name/logfs bs=1M | grep -a -m1 -A200 TOPAZ-LOGFS'`
+   で回収できる。
+2. **コンソールが開けない場合は exit せず永久に居座る** → カーネルが生きていれば USB デバイスも出たまま。
+3. `/dev/ttyGS0` が生えていればそこにシェルを生やす（対話手段）。
+
+### 15-6. 次の一手（実機テスト）
+
+最小構成カーネル（topaz-min.img）を焼いて以下を観測する:
+1. **logfs 回収（本命）**: initramfs 到達の有無と dmesg 全文が取れる。生きていれば「死因の特定」はここで決着する。
+2. USB 監視（§13-1 の手順どおり `set_active a` → flash → `erase dtbo` → `set_active a` → reboot）
+3. initramfs 到達を確認できたら ⇒ パネル/フレームバッファ（§14-3 の①）に進む。DRM は落としているが、CONFIG_DRM=y にすれば QCOM_PMIC_GLINK も戻り USB も復活する（「USB と画面」は PMIC_GLINK 経由で同じ DRM 依存にぶら下がっている）。
+
+復旧は従来どおり `boot-stock-latest.img` を boot_a に書き戻すだけ。
+
+### 15-7. 今日の成果物リスト
+
+```
+tools/topaz-minimal.sh                       最小構成 config+ビルドスクリプト（リポジトリ）
+uefi/out/topaz-min-Image                     最小 Image（22.5MB）
+uefi/out/topaz-min.dtb                       同 DTB（138,680 bytes、参照と同一）
+uefi/out/topaz-min.img                       boot.img（22.7MB、Image+DTB、ramdisk 0）
+linux/build-min/                             最小構成のビルドツリー
+initramfs/init.orig                          修正前の init（バックアップ）
+initramfs/init                               観測性修正済み（logfs + idle + ttyGS0）
+```
+
+---
