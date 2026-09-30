@@ -753,3 +753,82 @@ root    : 失われた（init_boot が純正に戻ったため。LTBox で再取
 - `recovery_a` を書き換えると slot A が起動しなくなる（AVB のハッシュ記述子）
 - リージョン違いの ROM は「互換性チェック」で止まる（`vendor_boot` のマーカー）
 - **EDL は何度でも使える**。`edl w` は絶対パスで、`setactiveslot`/`reset` に `--memory=ufs` を付けない
+
+---
+
+## 12. 追記（2026-09-30 続き）— mainline 再挑戦と「ABL の即時拒否」
+
+### 12-1. ACLaniakea の文書群から公式ロードマップを入手
+
+`ACLaniakea/coloros-pad-fixes`（TB710FU 専用の ColorOS 16 移植プロジェクト、★29）の
+`docs/` に**そのまま使える設計文書**があった。ローカルに保存済み（`~/tb710fu-research/coloros-ref/`）。
+
+| 文書 | 内容 |
+|---|---|
+| `主线Linux内核与ArchLinux启动可行性说明.md`（396行） | **本プロジェクトの設計書そのもの**。二路線（A: 既存 Lenovo 6.1 カーネルで鎖を検証 / B: 主线 + 最小DTS）、六核の MPIDR 警告、reserved-memory を実機 FDT から移植せよ、**セキュアブート優先順位**、M0〜M4 の検収条件 |
+| `内核兼容性与后续移植说明.md`（25KB） | ベースライン確定（GKI ビルド `13606743` / common commit `5c2cea985a84…` / `MODVERSIONS=y`）、外掛モジュールの A/B/C 級分類、**禁止事項**（別ビルドの `.ko` を載せるな／**回帰検証前に唯一起動スロットを書くな**） |
+| `修复汇总.md`（105KB）／`LSPosed-…md` | 修正の全記録 |
+
+**同プロジェクトの kernel-compat/configs/** には **端末の純正カーネル config**（`stock-6.1.128-ab13606743.config`）、
+Droidspaces 化 config（r2/r3）、ABI シンボルリストがあった。**純正 config との差分はわずか21行**で、
+中身は `SYSVIPC` / `POSIX_MQUEUE` / `IPC_NS` / `USER_NS` / `PID_NS` / `DEVTMPFS` などの
+**コンテナ用オプションだけ**。つまり「Lenovo 純正カーネル + 21行 = Droidspaces カーネル」。
+
+**前提 ROM の正体**: `OPD2513` = **OnePlus Pad 3 Pro（SoC は SM8850）** の ColorOS 16 を
+TB710FU（SM8650Q）へ移植したもの。**SoC をまたぐ移植**なので、リポジトリは修正側だけを配布し、
+移植 ROM 自体は配布していない（フォークでもない）。
+
+### 12-2. 【実装】実機 reserved-memory の移植と DTB の修正
+
+`live.dts` から **54 ノードの reserved-memory** を抽出し、そのうち **37 ノード**（reg 付き）を
+`sm8650-lenovo-topaz.dts` に移植した。**決定的な食い違い**が見つかった:
+
+| 領域 | upstream `sm8650.dtsi` | **実機** |
+|---|---|---|
+| **`hwfence`** | `0xe6440000` | **`0xd4e23000`** ← アドレスが全く違う（サイズは同じ 0x2dd000） |
+| `mpss@8bc00000` | 0xf400000 | **0x0**（未使用） |
+| `qdss` / `trust-ui-vm` / `oem-vm` | no-map | **shared-dma-pool** |
+| `splash_region@d5100000` / `chipinfo@81cf4000` / demura | **無い** | あり |
+
+→ upstream のままだと**本当に守るべきファームウェア領域が未予約**になり、カーネルが踏んで即死しうる。
+移植後は DTB で `hwfence-shmem reg=<0x00 0xd4e23000 0x00 0x2dd000>` を確認済み。
+`/memory`（実機の穴あきマップ）と CPU（`cpu@100`/`cpu@500` を `enable-method="none"`）も再確認。
+
+### 12-3. 【重要な気づき】路線Aは「設計ミス」で失敗していた
+
+「純正カーネル + 我々の initramfs」で鎖を検証する路線Aは失敗したが、原因は**我々の側**だった:
+
+- **GKI の UFS/USB ドライバはモジュールで、その実体は `init_boot` のラムディスクの中にある**
+- 我々はそれを busybox に**置き換えた** → UFS も USB も動かない → **gadget も ESP ログも出ない**
+- `retry 7→6`（＝カーネルは起動した）ので、**鎖自体は通っていた**と判断できる
+- 正しい路線Aは「GKI ラムディスクを保ったまま、init をフックする」形（KernelSU/Magisk と同じ）
+
+### 12-4. 【重要】ABL は我々の mainline イメージを1秒未満で拒否している
+
+USB を**1秒刻み**で観測したところ、デバイスは **40秒間ずっと fastboot のまま**で、
+USB が消える時間が**サブ秒**だった。つまり:
+
+- **カーネルは走っていない**（ABL がイメージを受理していない）
+- 失敗は**瞬時**で、ABL が自動でリトライを消費し、使い切ると**救援 fastboot** に落ちる
+
+**救援 fastboot の見分け方（今回確立）**:
+```
+fastboot getvar max-download-size / current-slot / partition-size:boot_a  → 全部 空
+fastboot reboot → 何も起きず fastboot のまま
+```
+→ この状態は **EDL でしか復旧できない**（`edl w boot_a` + `edl w dtbo_a` + `setactiveslot a` + `reset`）。
+
+**次の仮説**: Droidspaces カーネルの boot.img は **`ramdisk size: 0`** で、それで起動した ✓。
+一方こちらは **非Android の busybox ramdisk** を入れている。**ABL がそれを拒否している**可能性が高い
+→ **ramdisk 無し**（カーネルに initramfs を内蔵済み）で焼き直すのが次の一手。
+
+### 12-5. 副産物（今日確定した技術的事実）
+
+| 事項 | 内容 |
+|---|---|
+| AVB vbmeta の flags オフセット | **`AVB0` + 120**（4バイト BE）。112 は rollback_index（8バイト）で**間違いやすい** |
+| `avbtool --prop` の書式 | **`KEY:VALUE`**（コロン。`=` は Malformed property になる） |
+| flags=3 の作り方 | 既存 vbmeta の flags を 3 に書き換えるだけでは**署名が無効**になる。`avbtool make_vbmeta_image --flags 3` + **chain 記述子（testkey 公開鍵）で再署名**するのが正しい |
+| 端末の vbmeta 署名鍵 | **AOSP testkey**（`2597c218aae470a130f61162feaae70afd97f011`）。秘密鍵は手元（`signing/testkey_rsa4096.pem`）にあり、**再署名可能** |
+| `init_boot` の中身 | `kernel_size: 0` + ramdisk のみ（Android 13+ の GKI ラムディスク格納先）。UFS/USB などのモジュールもここ |
+| 復旧手順（実証） | EDL で `boot_a`/`dtbo_a` を書き戻し → `setactiveslot a` → `reset` → **そのまま Android が起動**（`set_active` すら不要なことがある） |
