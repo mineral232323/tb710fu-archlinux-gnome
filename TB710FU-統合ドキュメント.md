@@ -1298,3 +1298,71 @@ pstoredump                          ESP 96MB を最新 DTB で書き直し済み
 3. `build_cfg/sm8650.json` を自作して**正規の再ビルド**に挑戦（バイナリは揃っている）
 4. `/dtb/platform.dtb` と `/Image` を ESP で差し替えながら段階的に切り分け
    （GRUB の `timeout` を長くして、GRUB メニューが出るかどうかだけでも見る）
+
+---
+
+## 16. 追記（2026-09-30 深夜3）— LOGFS ログ有効化テストの結果
+
+### 16-1. パッチ版（3バイト）でテスト
+
+```
+EnableShell             = 0x0   ← 強制 UEFI Shell を解除
+NumActiveCores          = 6     ← topaz は6コア
+EnableLogFsSyncInRetail = 0x1   ← UEFI のログを LOGFS へ
+```
+
+boot_a に焼いて起動（22:01:13）→ **USB が 160 秒以上消えたまま**（fastboot に戻らず）✓
+＝ UEFI が制御を握り続けている。ただし:
+
+- **画面は真っ白**（文字なし）
+- **USB gadget は出ず**（mainline カーネルの initramfs まで未到達）
+- **LOGFS は完全に空のまま** ✗（差分 0 バイト、ファイルなし）
+
+### 16-2. 「真っ白」の解釈（9/29 との違い）
+
+| 設定 | 画面 |
+|---|---|
+| 9/29 `EnableShell = 0x1` | **黒地に白文字**のコンソールが見えた |
+| 今回 `EnableShell = 0x0` | **真っ白**で文字なし |
+
+→ **Shell が画面を初期化していた**。BDS は画面を描き直さないため、パネル解像度不一致
+（UEFI は kirby/lapis の解像度、topaz は 3200x2000）と相まって真っ白になる。
+**「真っ白」は異常ではなく、Shell を止めた結果として説明がつく。**
+
+### 16-3. LOGFS にログが出なかった理由（推定）
+
+Qualcomm の cfg の注記:
+```
+## LogFs partition
+## NOTE: Ensure logfs bin is flashed from /Tools/binaries ##
+```
+→ **専用ツール（/Tools/binaries）で整形した logfs パーティションが必要**な可能性が高い。
+我々の logfs は mkfs しただけの FAT12（8MB、非ゼロ 497 バイト＝メタデータのみ）で、
+**ABL も UEFI も一切書き込んでいない**（before/after で差分ゼロ）。
+
+### 16-4. 次にやるべきこと（優先順）
+
+1. **USB OTG + キーボードで UEFI Shell に入る** ★最有力
+   - `EnableShell = 0x1` に戻す（Shell に入る。9/29 に画面が出ていたのはこの設定のため）
+   - USB キーボードがあれば **UEFI の中で対話的にデバッグできる**
+   - `map` / `fs0:` / `ls` で **ESP が見えているか**を確認
+   - ESP が見えれば `\EFI\BOOT\BOOTAA64.EFI` を**直接実行**して GRUB を起動
+   - `bcfg boot add` で**ブートエントリを作成**できる（固定ディスクでは BootXXXX が必要な可能性）
+2. **パネル解像度を合わせる**（`DisplayDxe.efi` 内の平文 XML を topaz 用に書き換え）
+   - ただし FD 内では **LZMA 圧縮**されているため、FFS を再構築して差し替える必要がある
+   - リポジトリ側には**非圧縮の `DisplayDxe.efi`** があるので、UEFITool 等で置換できる可能性
+3. **`DefaultBDSBootApp = "LinuxLoader"` を見直す**
+   - 起動オプションが無いとき BDS は Qualcomm の `LinuxLoader` を起動する。
+     これが ESP の GRUB ではなく LinuxLoader に入って止まっている可能性がある
+4. `build_cfg/sm8650.json` を自作して**正規の再ビルド**（バイナリは repo に揃っている）
+
+### 16-5. 成果物（すべて保存済み）
+
+```
+uefi/out/uefi-topaz-fdpatched.img    3バイトパッチ版 FD 入りペイロード（最新）
+uefi/out/esp-topaz-v2.img            最新 DTB 入り ESP 96MB
+pstoredump（端末内）                 上記 ESP を書き込み済み（TOPAZBOOT）
+abl-log/logfs-after-uefitest.img     UEFI テスト後の LOGFS（空であることの証拠）
+abl-log/logfs-before-uefitest.img    テスト前の LOGFS
+uefi-patch/y700-fd-topaz.bin         パッチ版 FD 本体（差分3バイト）
+```
