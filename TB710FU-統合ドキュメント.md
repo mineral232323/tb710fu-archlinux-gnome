@@ -882,3 +882,91 @@ ABL のコードで裏付けられた。**
 **次の一手**: ABL 自身のログを読む。この端末は `LOGFS` パーティションを持ち（UEFI 設定の
 `SpecialLogPartition = "LOGFS:\"`）、ABL もログを残すはず。**EDL で `logfs` と `misc` を吸い出せば、
 拒否理由がそのまま書かれている可能性が高い。**
+
+---
+
+## 13. 【最重要・2026-09-30 最終】mainline カーネルは起動していた — 5秒でパニックしている
+
+### 13-1. 今日のテストがすべて無効だった理由
+
+ABL の A/B スロット制御には**独特の挙動**があり、これが今日一日の実験をすべて無効にしていた。
+
+```
+slot-unbootable:a    : yes      ← 起動に1回失敗すると即座に立つ
+slot-retry-count:a   : 4
+```
+
+| 事実（実測） | 意味 |
+|---|---|
+| **起動に1回失敗すると ABL は即 `slot-unbootable: yes` を立てる** | リトライ残数に関係なく1回でマークされる |
+| `slot-unbootable: yes` の間、ABL は**起動を試みずに** fastboot へ直行する | ＝ サブ秒の「瞬時 fastboot」。これを image 拒否と誤認していた |
+| 解除できるのは **`fastboot set_active a`** だけ | `edl setactiveslot a` **では解除されない**（今日何度もこれで嵌まった） |
+| `misc` を丸ごとゼロにしてはいけない | BCB の command 以外は元から空だが、**先頭32バイトだけ**を消すのが正しい |
+| BCB の `bootonce-bootloader` は `fastboot reboot` では消えない | fastboot ループの一因 |
+
+**正しいテスト手順（確立）**:
+```
+1. fastboot set_active a      → unbootable:no / retry:7 を必ず確認
+2. fastboot flash <partition> <image>
+3. fastboot erase dtbo        （自前 DTB に overlay を当てさせない場合）
+4. fastboot set_active a      → ★もう一度（フラッシュ後も状態を確定）
+5. fastboot reboot
+6. 1秒刻みで USB を監視（消えている秒数を測る）
+```
+**この手順を踏まない実験は「そもそも起動していない」ので無意味。** 今日の最初から最後までの mainline
+テストはこれを欠いていた。
+
+### 13-2. 決定的な測定結果
+
+手順を守って実行したところ（2026-09-30 17:01）:
+
+```
+17:01:01  usb=18d1:d00d   （fastboot）
+17:01:02  usb=absent      ← 再起動
+17:01:03  usb=absent
+17:01:05  usb=absent
+17:01:06  usb=absent
+17:01:07  usb=18d1:d00d   ← 約5秒で fastboot に戻る
+```
+
+**デバイスは約5秒間 USB から消えた。** ABL のイメージ拒否はサブ秒なので、これは
+**カーネルが実際に走って約5秒で死んでいる**ことを意味する。
+
+**そして「5秒」は決定的な数字**: Android カーネルは `CONFIG_PANIC_TIMEOUT=5` なので、
+**パニック → 5秒後に自動再起動** の挙動と完全に一致する。
+
+### 13-3. 結論と次の一手
+
+**mainline カーネルは起動する。ただし約5秒でパニックしている。**
+
+- DTB（`/memory` 実機値 + 6コア + reserved-memory 37ノード移植）は効いている（ABL は受理している）
+- パニックの原因は**未観測**。コンソールが無く、`panic_timeout=5` で即再起動するため
+
+**次の一手（提案）**: **recovery 経由で pstore を読む**
+```
+fastboot set_active a
+fastboot reboot recovery      ← recovery の adb は root で動く
+adb shell cat /sys/fs/pstore/dmesg-ramoops-0
+```
+カーネルはパニック時に dmesg を `record-size`(0x40000) の ramoops レコードに保存する。
+Android 本体は起動していないので**上書きされていない可能性が高い**。ここに mainline が
+死んだ理由がそのまま残っている。
+
+### 13-4. 今日作った資産
+
+```
+uefi/out/topaz-routeB-noramdisk.img   mainline Image(非圧縮) + 実機DTB、ramdisk 0
+uefi/out/topaz-routeB.img             gzip 版（ABL は非圧縮の方が素直）
+uefi/out/topaz-routeB-raw.img         同上
+abl-log/abl_decomp.bin                ABL を LZMA 展開したコード（671KB、文字列 2,568）
+abl-log/misc_bcb_clear.img            BCB の command だけ消した正しい misc
+routeA-backup/                        路線A検証時の init_boot / vbmeta の退避
+~/tb710fu-research/coloros-ref/       ACLaniakea の設計文書4本（本プロジェクトの設計書）
+```
+
+**ABL のリージョンチェック実装（コード内文字列で確定）**:
+```
+"GetBoardRegion gpio %d = %d"        ← 基板リージョンを GPIO で読む（この個体は CN）
+"region is not match,shutdown device!"
+"The current system is not compatible with hardware.The device will power off automatically "
+```
