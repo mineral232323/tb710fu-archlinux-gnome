@@ -1190,3 +1190,111 @@ arch/arm64/boot/dts/qcom/sm8650-lenovo-topaz.dts.bak-2051  DTS 修正前バッ�
 ```
 
 ---
+
+---
+
+## 15. 追記（2026-09-30 深夜2）— UEFI ルートの本命原因を特定（EnableShell）
+
+### 15-1. 参照元の正体を再確認
+
+| 項目 | 内容 |
+|---|---|
+| 型番 | **TB321FU** = Lenovo **Legion Y700**（`kirby`、同じ SM8650） |
+| 成果物の出所 | `GUF296/mu_aloha_platforms` branch **`8650-test`** / `Platforms/LanaiPkg`（Project Mu） |
+| カスタム GRUB | `GUF296/grub2` branch `qcom-rampartition-directboot`（`linuxdirect` / `qcomfdtmem`） |
+| ESP 構成 | `GUF296/ubuntu-y700-build-ci` |
+
+**今回 clone して判明したこと**: `Platforms/LanaiPkg/Device/qcom-8650/Binaries/` に
+**SM8650 の DXE バイナリ一式が公開されている**（`DisplayDxe.efi` 等）。
+一方 `build_cfg/` には `sm8550.json` / `sm8850.json` はあるが **`sm8650.json` が無い**。
+→ **バイナリは揃っているがビルド設定だけが欠けている**（再ビルドの余地あり）。
+
+### 15-2. ★ 真犯人: ` EnableShell = 0x1 `
+
+`uefiplatLA.cfg` は FD 内に**平文の RAW セクション**として入っている（0xD03C 付近、3873 バイト）。
+全文を読んだところ、**決定的な行**があった:
+
+```
+[Config]
+Version = 3
+MaxMemoryRegions = 74
+[ConfigParameters]
+ConfigParameterCount = 64
+PlatConfigFileName = "uefiplatLA.cfg"
+OsTypeString = "LA"
+# Force booting to shell whilst in pre-silicon phase
+EnableShell = 0x1                    ★★★ 強制的に UEFI Shell へ
+SecPagePoolCount = 0x800
+SharedIMEMBaseAddr = 0x14680000
+NumCpus = 8
+NumActiveCores = 8                   ★ topaz は6コア
+SpecialLogPartition = "LOGFS:\"
+MaxLogFileSize = 0x400000
+DefaultChargerApp = "QcomChargerApp"
+DefaultBDSBootApp = "LinuxLoader"
+EarlyInitCoreCnt = 2
+EnableDisplayThread = 0x1            （並行初期化。0 にすると同期化されて悪化するので触らない）
+EnableDisplayImageFv = 0x0
+EnableMultiCoreFvDecompression = 1
+```
+
+**`EnableShell = 0x1` は「pre-silicon 段階で強制的に Shell に入る」設定**。
+9/29 に画面に出ていた黒地の白文字は **UEFI Shell** であり、**Shell に入ると BDS が ESP を探して
+`\EFI\BOOT\BOOTAA64.EFI` を起動する流れに進まない**。これが「GRUB が動かなかった」原因。
+
+### 15-3. パネル: topaz と同じ NT36532 が既に入っていた
+
+`DisplayDxe.efi` には **3 つのパネル定義**が平文 XML で埋め込まれている:
+
+```
+dsi_kirby_nt36523_csot_dsc_vid        ← Y700 のパネル
+lapis_tianma_nt36532_dsc_3k_video     ← Lenovo Lapis（BOE/Tianma の NT36532、2944x1840）
+lapis_boe_nt36532_dsc_3k_video
+"MDPPlatformSelectPanelConfig boe check by lcd id"
+"Detected panel id:%08x"
+```
+
+| | topaz (TB710FU) | lapis |
+|---|---|---|
+| DDIC | **NT36532** | **NT36532**（同じ!） |
+| 解像度 | **3200x2000**（実機 `wm size` = 2000x3200） | 2944x1840 |
+| Dual-DSI | ✓ | ✓ |
+| DSC | slice **800**x20, 2/pkt | slice **736**x20, 2/pkt |
+| モード | video | video |
+
+**DDIC が同じで DSC 構成も近い** → パネル XML を topaz のタイミングに書き換えれば
+**UEFI のコンソールが読めるようになる可能性が高い**（XML は平文なので編集可能）。
+現状は解像度不一致で**真っ白**になり、文字が読めない。
+
+### 15-4. 実機テスト結果（2026-09-30 21:53）
+
+2 バイトだけパッチした FD（`EnableShell=0x0` / `NumActiveCores=6`）で boot_a を焼いて起動:
+
+```
+21:53:53  usb=absent   ← 再起動
+21:54:00  usb=absent
+21:55:00  usb=absent
+21:57:02  usb=absent   ← 3分以上、fastboot に戻らない
+```
+
+**これまでは 3〜5秒で fastboot に戻っていた**のが、**fastboot に落ちてこなくなった** ✓
+（＝ UEFI が制御を握り続けている）。ただし:
+
+- 画面は **真っ白**（パネルは駆動されているが解像度不一致で文字が読めない）
+- **USB gadget は出ず** → mainline カーネルの initramfs までは到達していない
+
+**成果物（書き込み済み）**:
+```
+uefi/out/uefi-topaz-fdpatched.img   EnableShell=0x0 / NumActiveCores=6 の FD 入りペイロード
+pstoredump                          ESP 96MB を最新 DTB で書き直し済み（TOPAZBOOT）
+```
+
+### 15-5. 次にやること
+
+1. **パネル XML を topaz 用に書き換える**（`DisplayDxe.efi` 内の平文 XML の解像度・porch・
+   DSC slice を 3200x2000 / slice 800x20 に変更）→ **画面が読めるようになる**（最大の観測手段）
+2. **USB キーボード + OTG で UEFI Shell に入る**（`EnableShell=0x1` に戻せば Shell が使える。
+   UEFI が USB host になれば**画面上で直接デバッグできる**）
+3. `build_cfg/sm8650.json` を自作して**正規の再ビルド**に挑戦（バイナリは揃っている）
+4. `/dtb/platform.dtb` と `/Image` を ESP で差し替えながら段階的に切り分け
+   （GRUB の `timeout` を長くして、GRUB メニューが出るかどうかだけでも見る）
