@@ -970,3 +970,65 @@ routeA-backup/                        路線A検証時の init_boot / vbmeta の
 "region is not match,shutdown device!"
 "The current system is not compatible with hardware.The device will power off automatically "
 ```
+
+---
+
+## 14. 追記（2026-09-30 深夜）— root 取得とパニック痕跡の不在
+
+### 14-1. KernelSU Next を導入（アンチロールバックの懸念は不要）
+
+`init_boot` に KernelSU Next（LKM）を焼いて root を取得した。
+
+**アンチロールバックは関係ない**（理由を vbmeta の構造で確認）:
+```
+vbmeta の init_boot 記述子 = Hash descriptor（Salt + Digest + Flags）で rollback_index を持たない
+→ rollback protection は vbmeta 側の rollback_index で効くので、init_boot の差し替えでは発動しない
+唯一の影響は「vbmeta のハッシュと不一致」だが、この端末は unlocked（verifiedbootstate=orange）で
+検証がスキップされ、実際に売却時の構成が KernelSU 入り init_boot で動いていた
+```
+
+### 14-2. 【診断】mainline は「最初の1秒以内」に死んでいる
+
+root が入ったので `/sys/fs/pstore/` を読んだ結果:
+
+| ファイル | 内容 |
+|---|---|
+| `console-ramoops-0` | 122,740 バイト。**中身は Android カーネルのログのみ**（`Linux version` は 6.1.128-ab13606743 の1件だけ） |
+| `dmesg-ramoops-*` | **存在しない** |
+| `pmsg-ramoops-0` | 772 バイト |
+
+mainline の痕跡（`7.2.0` / `Machine model` / `Booting Linux` / `initramfs`）は **0件**。
+
+**解釈**: ramoops のコンソールダンパーはドライバ初期化（~1-2秒）で登録されるため、
+**それより前にカーネルが死ぬと何も記録されない**。つまり mainline は
+**「起動はするが1秒以内に死ぬ」**。USB が3〜5秒消えるのは watchdog か `panic_timeout=5` による
+リセットまでの時間と解釈できる。
+
+### 14-3. 次にやるべきこと（観測手段の確保）
+
+**① フレームバッファをコンソールにする**
+ABL は起動ロゴ用のフレームバッファを持つ（`splash_region@d5100000`, 43MB）。
+DTB に `simple-framebuffer` ノードを追加し、`CONFIG_DRM_SIMPLEDRM` + `fbcon` + `console=tty0` にすれば
+カーネルのメッセージが画面に出る。UEFI の白文字が見えていた経路と同じなので、画面に文字が出るはず。
+
+**② カーネルを最小構成にする（ACLaniakea 文書の推奨どおり）**
+現在の Image は defconfig+ で 42MB。最小 config（Qualcomm + GIC/timer/PSCI + RPMh + TLMM + UART +
+UFS/USB + ramoops のみ、他は全部 off）にすれば:
+- 早期ハングの原因そのものを消せる可能性が高い
+- サイズが縮んで ABL の「Kernel size is over the limit」にも余裕ができる
+- ramoops まで到達すればパニック理由が `dmesg-ramoops-0` に残る
+
+**root は既に入ったので、カーネルが数秒でも生存すれば理由が読める。**
+
+### 14-4. 今日確立した運用知識（まとめ）
+
+| 項目 | 内容 |
+|---|---|
+| **テスト手順** | `set_active a` → flash → `erase dtbo` → **`set_active a`** → reboot → 1秒刻み監視 |
+| **`slot-unbootable`** | 起動失敗1回で即立つ。ABL は起動を試みずに fastboot へ直行（サブ秒の「瞬時 fastboot」） |
+| **解除** | `fastboot set_active a` のみ。`edl setactiveslot a` では解除されない |
+| **`misc`** | 丸ごとゼロにしない。**先頭32バイト(command)だけ**消す |
+| **`bootonce-bootloader`** | `fastboot reboot` では消えない（fastboot ループの一因） |
+| **recovery の adb** | **使えない**（`adbd` が SELinux context エラーで SIGABRT）。ただし **fastbootd (`18d1:d001`) は使える** |
+| **root の復活** | KernelSU Next (LKM) を `init_boot` に焼くだけ。アンチロールバックは無関係 |
+| **ABL のコード** | `abl.elf` 内 offset 4216 の LZMA を展開すると 671KB のコード＋2,568文字列（判定ロジックが読める） |
