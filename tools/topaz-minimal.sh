@@ -38,18 +38,27 @@ REF="$KDIR/build/.config"          # 動いている「全部入り」config（�
 OUT="$KDIR/build-min"              # 最小構成のビルドツリー（REF は壊さない）
 UEFIOUT="$PROJ/uefi/out"
 DTS_NAME="sm8650-lenovo-topaz"
-CMDLINE="console=ttyMSM0,115200n8 earlycon keep_bootcon"
 
 DO_BUILD=0
 DO_INIT_PATCH=1
+DO_FB=1        # フレームバッファコンソール（画面にブートメッセージ）
 for a in "$@"; do
   case "$a" in
     --build) DO_BUILD=1 ;;
     --no-init-patch) DO_INIT_PATCH=0 ;;
+    --no-fb) DO_FB=0 ;;
     -h|--help) sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $a" >&2; exit 1 ;;
   esac
 done
+
+BASE_CMDLINE="console=ttyMSM0,115200n8 earlycon keep_bootcon"
+if [ "$DO_FB" = 1 ]; then
+  # 画面（simple-framebuffer）+ initcall_debug で「どのドライバで死んだか」を出す
+  CMDLINE="$BASE_CMDLINE console=tty0 loglevel=7 initcall_debug"
+else
+  CMDLINE="$BASE_CMDLINE"
+fi
 
 say() { printf '\n=== %s ===\n' "$*"; }
 
@@ -297,6 +306,12 @@ say "観測チャネルを =y に固定"
 for s in QCOM_LLCC; do
   SC --enable "$s" >/dev/null 2>&1 || true
 done
+if [ "$DO_FB" = 1 ]; then
+  say "フレームバッファコンソールを有効化（--fb）"
+  for s in DRM DRM_SIMPLEDRM FB FRAMEBUFFER_CONSOLE FB_CORE DRM_KMS_HELPER; do
+    SC --enable "$s" >/dev/null 2>&1 || true
+  done
+fi
 # 注意: QCOM_PMIC_GLINK / UCSI_PMIC_GLINK は CONFIG_DRM に依存している
 #       （DP altmode を扱うため）。DRM を落とした最小構成では有効化できないので、
 #       この端末の USB Type-C ロールスイッチ経路は「使えない」ものとして扱う。
@@ -320,6 +335,9 @@ BLK_DEV_INITRD RD_GZIP DEVTMPFS DEVTMPFS_MOUNT PROC_FS SYSFS TMPFS
 FAT_FS VFAT_FS MSDOS_PARTITION EFI_PARTITION NLS_CODEPAGE_437 NLS_ISO8859_1
 QCOM_GENI_SE SERIAL_QCOM_GENI SERIAL_QCOM_GENI_CONSOLE
 "
+if [ "$DO_FB" = 1 ]; then
+  ESSENTIAL="$ESSENTIAL DRM DRM_SIMPLEDRM FB FRAMEBUFFER_CONSOLE"
+fi
 for s in $ESSENTIAL; do
   SC --enable "$s" >/dev/null 2>&1 || true
 done

@@ -1118,3 +1118,75 @@ initramfs/init                               観測性修正済み（logfs + idl
 ```
 
 ---
+
+## 16. 追記（2026-09-30 夜）— 最小構成カーネルの実機テスト結果（仮説の排除）
+
+### 16-1. テスト手順の確立（再現可能にした）
+
+`tools/topaz-test-cycle.sh <boot.img> [--watch N]`：
+flash → erase dtbo → set_active a → reboot → 1秒刻み USB 監視 → 自動で純正へ復旧 →
+Android 起動後に logfs / pmsg を回収。1サイクル約 5〜6 分。
+
+### 16-2. 最小構成カーネルの実機挙動（確定）
+
+| 観測 | 結果 |
+|---|---|
+| ABL の受理 | ✅（ロゴが 10〜30 秒表示される＝カーネルは起動している） |
+| USB 不在 | **約11秒 →（fastboot 1秒）→ 約14秒 → fastboot で安定**（2回試行構造） |
+| initramfs 到達 | ❌ logfs 書込みなし・pmsg 痕跡なし・USB gadget (1d6b:0104) 出ず |
+| スロット | `unbootable:a=no` のまま（失敗しても即 unbootable にはならない場合がある） |
+
+→ **カーネルは起動するが init に届く前に毎回 ~11秒で死ぬ。しかも不可視（全チャネル空）。**
+
+### 16-3. 仮説の排除（全部「変化なし」＝11s/14s が不変）
+
+| 仮説 | 試したこと | 結果 |
+|---|---|---|
+| RAM マップ（高域領域） | `mem=1600M` | 変化なし |
+| UFS ドライバ | `SCSI_UFSHCD/QCOM` 等を全無効化 | 変化なし |
+| USB ロールスイッチ | `dr_mode="peripheral"`（diag DTS） | ガジェット出ず、変化なし |
+| Gunyah watchdog | `CONFIG_GUNYAH_WATCHDOG=y`（SMCCC 経由） | 変化なし |
+| シリアル printk の詰まり | コンソール全廃 `loglevel=3` | 変化なし |
+| panic_timeout | 元々 `CONFIG_PANIC_TIMEOUT=0` | —（誤りは §15-1 で訂正済み） |
+
+参考: 全部入りカーネルは **約5秒**で死ぬ（§13）→ 最小構成だと 11-14秒まで延びる。
+「小さくすると長生きするが、ある時点で必ず死ぬ」＝**固定タイマー的なリセット**の存在を強く示唆。
+
+### 16-4. 新事実（今回はっきりしたこと）
+
+- **ストック Android のカーネルには watchdog デバイスドライバが一切無い**（`/proc/config.gz`）。
+  → 「watchdog ドライバ無しで死ぬ」は誤り。ストックは別経路で回避している。
+- ストック dmesg にも gunyah / hypervisor の記録なし → 通常起動で Gunyah 系は休眠の可能性。
+  `hypervisor { qcom,gh-watchdog }` ノードは存在するが、devlink は pmic-pon-log への依存のみ。
+- ABL コード内の watchdog は **「Fastboot: Couldn't disable watchdog timer」1箇所のみ**（fastboot 時）。
+- XBL SC ログ: `boot_wdog_disable_check` あり。リセットは常に **"PM: Reset by PSHOLD / Hard Reset"** で、
+  クラッシュ・パニック・TZ の記録は無い。
+- `pstoredump`（128MB, FAT32）は pstore ではなく **部品の保管場**（IMAGE=旧カーネル等）だった。
+- Android の live FDT: `splash_region = 0xd5100000 / 0x2b00000`（我々の値**と一致**＝FB アドレスは正しい）、
+  パネル = `qcom,mdss_dsi_nt36532_wqhd_dual_dsi_dsc_vid`（NT36532, dual-DSI+DSC）。
+- **レスキュー fastboot の発現と復帰**: 連続起動失敗後、getvar 全滅＋ダウンロード拒否になることがある。
+  復帰は `fastboot reboot` を打つと**通常 fastboot に戻る**（これを発見）。
+
+### 16-5. 現時点の最有力仮説と残る手段
+
+**最有力**: 「~11秒の固定リセット」はファーム/ハイパーバイザ側の OS 起動タイマーで、
+  ストックは downstream 固有の何か（smem 通知等）で解除しているが、mainline はそれをしていない。
+  カーネル側のドライバ調整では消せない可能性が高い（ここまでの全試行で不変のため）。
+
+残る可視化手段（優先度順）:
+1. **FB コンソールのジオメトリ試行**（1600x2000 / 24bpp 等。splash アドレスは確定済みなので、フォーマットさえ合えば見えるはず）
+2. **UART テストポイント**（ハード。分解 or テスタ針が必要）
+3. **UEFI/GRUB ルート再開**（README の「本命」。ESP はスロットB + recovery_b 戦略で slot A を汚さない）
+4. ドライババイセクトの継続（注: 11s が不変なので、原因がドライバでない可能性が高い）
+
+### 16-6. 今日（夜）の成果物
+
+```
+tools/topaz-test-cycle.sh       実機テスト自動化（flash→監視→自動復旧→回収）
+linux/build-min/.config         GUNYAH_WATCHDOG=y / UFS 有効 の最終形
+arch/arm64/boot/dts/qcom/sm8650-lenovo-topaz-diag.dts   USB peripheral 強制（診断用）
+arch/arm64/boot/dts/qcom/sm8650-lenovo-topaz.dts.bak-2051  DTS 修正前バックアップ
+/tmp 配下の variant 一覧        mem1600 / nosmp / clkip / mc4 / noufs / gwdt / quiet / diag
+```
+
+---
