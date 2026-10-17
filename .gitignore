@@ -1,0 +1,8 @@
+# ローカルの大容量バイナリ・生成物（履歴に入れない）
+out/kernel
+out/ramdisk
+out/camera/
+
+# エディタ / OS
+*~
+.DS_Store
