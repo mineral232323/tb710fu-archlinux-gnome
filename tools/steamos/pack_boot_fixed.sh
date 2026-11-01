@@ -21,7 +21,7 @@
 # (simple-framebuffer is disabled in the DTB, PANIC_TIMEOUT=0, PSTORE_RAM=m).
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
-IMG=${1:-$REPO/work/steamos/kernel-out/Image-fixed2}
+IMG=${1:-$REPO/work/steamos/kernel-out/Image-fixed4}
 OUT=${2:-$REPO/work/steamos/boot-fixed}
 STOCK=$REPO/work/device/backup/boot_b-stock-20261101-1352.img
 SHIM=$REPO/work/kshim-build/out/tb710fu/kShimC.bin

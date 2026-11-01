@@ -239,10 +239,10 @@ ssh ... root@172.16.42.1 'resize2fs /dev/sda15 && df -h /'
 
 | ファイル | 用途 | sha256 |
 |---|---|---|
-| `work/steamos/kernel-out/Image-fixed2` | 修正カーネル（config は旧 Image と同一、initramfs busybox=aarch64） | `f0cc483656ab360d10a78b2327d285a22a9090cce1868bd5ede023ed972a7a42` |
-| `work/steamos/boot-fixed/boot_b-steamos-fixed-normal.img` | 通常起動（dr_mode=peripheral、diag 予備付き） | `2050a3e2d88b718a8e0523c899fa16bd40653e12624a18e6fb6e86a92d7a1b64` |
-| `work/steamos/boot-fixed/boot_b-steamos-fixed-diag.img` | `tb710fu.diag` 強制（NCM + telnetd） | `c031f06c7f1878f7ab0d2458c504ae5eaf71fcbfb87a7ec07f7ef8dbee218bfb` |
-| `work/steamos/boot-fixed/boot_b-steamos-fixed-visible-diag.img` | diag + `simple-framebuffer` 有効（画面にログ） | `d5f113de184683e4112f9551bd7f4af5aabeb61ef6470112e1cfa1d00e437c3b` |
+| `work/steamos/kernel-out/Image-fixed4` | **正典の修正カーネル**（config は旧 Image とバイト一致、initramfs busybox=aarch64、`KBUILD_BUILD_TIMESTAMP` 固定で**再ビルド再現**） | `6b7e12c5a7e857d8ca1b78173b3e169dfc4c488f3b0d8aeb0b2934ec5f1c667d` |
+| `work/steamos/boot-fixed/boot_b-steamos-fixed-normal.img` | 通常起動（dr_mode=peripheral、diag 予備付き） | `3fbdc69082f1f20eb5993a43b4351df527b1ca2f690de161aaebeca77b6848b7` |
+| `work/steamos/boot-fixed/boot_b-steamos-fixed-diag.img` | `tb710fu.diag` 強制（NCM + telnetd） | `8d493182db6549cabc8a562bdc247959e4b25d3b6cc64b3e0e3abc28553bdc3f` |
+| `work/steamos/boot-fixed/boot_b-steamos-fixed-visible-diag.img` | diag + `simple-framebuffer` 有効（画面にログ） | `6f7ad0a0a8e20d344349a1628b173d509cc22ab60b0ba290954d034d7e7d1cfa` |
 | `work/steamos/dtb/{usb-peripheral,diag,visible-diag}.{dts,dtb}` | DTB 3 種（差分は §7） | `06ab5695…`, `9ec14d85…`, `49bd408d…`（`work/steamos/dtb/`） |
 | `work/steamos/steamos-root.ext4` | **ファーム注入済み rootfs**（payload + 91 ファームファイル） | `2ff5f64bbbb7d46c9e495acd1fd86f352a904f736d545ee7075f4440335b1cfa` |
 | `work/steamos/firmware/` | 作者 DTB が要求するファーム一式（91 files / 42 MB、tplg は TDM 化済み） | — |
@@ -339,3 +339,25 @@ ssh ... root@172.16.42.1 'resize2fs /dev/sda15 && df -h /'
   「init が走るか」「display が出るか」「gamescope まで行くか」を同時に見られる。
 - 一方で**ベースラインが 1 本しか無くなる**（ファーム無しの切り分けは後退）。もし起動がファーム起因で
   乱れるようなら、`work/steamos/backup/steamos-root.ext4.pre-payload2` からファーム無し版を作り直せる。
+
+---
+
+## 11. ビルド検証（2026-11-02 朝）
+
+「ARM 対応カーネルは正常にビルドできているか」を次の 6 点で確認した。**すべて OK**。
+
+| 検査 | 結果 |
+|---|---|
+| arm64 Image ヘッダ | `magic = 0x644d5241`（"ARM\x64"）、`text_offset=0`、`flags=0xa` |
+| リンカ整合 | ヘッダの `image_size`（`0x2fa0000`）が `System.map` の `_end - _text` と**完全一致**（ファイルが短いのは .bss を格納しないためで正常） |
+| 埋め込み config | `IKCONFIG` から抽出した 329,915 B が `config-good.txt`（旧 Image = 作者のビルド時 config）と**バイト一致**。`DRM_MSM=m`, `DRM_MSM_KMS_FBDEV=y`, `INITRAMFS_SOURCE="initramfs.list"`, `LOCALVERSION="-tb710fu"` |
+| 埋め込み initramfs | `bin/busybox` = **aarch64 静的**（machine 183）。`init`, `diag.sh`, `nbdroot.sh` あり（13 エントリ） |
+| 再現性 | `KBUILD_BUILD_TIMESTAMP="2026-11-02 00:00:00 UTC"` + `KBUILD_BUILD_USER/HOST` 固定で **2 回ビルド → 完全同一ハッシュ** `6b7e12c5…`。固定しない場合にハッシュが毎回変わるのは version 文字列にビルド日時が入るため（異常ではない） |
+| モジュール整合 | `vermagic = 7.2.6-tb710fu SMP preempt mod_unload aarch64`、`CONFIG_MODVERSIONS` なし（CRC 照合なし）、`MODULE_SIG` なし → rootfs の 1653 個の .ko はそのまま使える |
+
+ツールチェーンは `kernel-build-x` の `aarch64-linux-gnu-gcc (Debian 14.2.0-19)`、
+`ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-`。**`kernel-build`（x86 用）では絶対にビルドしない**
+（`olddefconfig` で config が壊れた 30 MB Image ができる）。
+
+`Image-fixed2`（`f0cc4836…`）と `Image-fixed3`（`fcfd42f9…`）は同じ config / initramfs の
+非固定タイムスタンプ版で、**正典は `Image-fixed4`**。boot 3 種は `Image-fixed4` から作り直した。
