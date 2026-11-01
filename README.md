@@ -22,12 +22,34 @@
 | `02-github-survey-2026-09-29.md` | GitHub 動向調査（TB710FU 本体 / 隣接プロジェクト / 上流の状況） |
 | `03-synthesis-next-steps.md` | 突き合わせ・矛盾点・次の一手 |
 | `04-abl-rpmb-unlock-ja.md` | コミュニティ資料の日本語まとめ: ABL の構造、RPMB と devinfo、回滚指数、`oem unlock-go` / `sn.img` の認証方式、NO AVB、未対応コマンド |
+| `05-fcc-filing-ja.md` | **FCC 提出書類（O57TB710FU）の読み解き**: 識別子、内部写真、ペン充電 WPT、アンテナ、充電仕様、分からないこと |
+| `06-tb710fu-hyperos-steamos-ja.md` | **`lich-wang/tb710fu-hyperos-steamos` 調査**: アンロック不要（テストキー署名）で HyperOS 4 + SteamOS デュアルブート、kShimC |
+| `07a-tb710fu-linux-docs-ja.md` | **`MeteoricmeteorLL/tb710fu-linux` 手順書編**: mainline 7.2 + U-Boot + Plasma 6 のブートチェーン、導入手順、既知の問題、移行の代償 |
+| `07b-tb710fu-linux-code-ja.md` | **同リポジトリ 実装編**: DTS 全ノード、NT36532 パネルドライバ、49 ファイルのパッチ、手元 DTS への取り込み |
+| `08-plan-arch-ja.md` | **Arch 計画**: 3 段階（mainline 起動 → Arch rootfs → 常設化）、2 リポジトリの使い分け、12 GB 個体の落とし穴 |
+| `09-phaseA-runbook-ja.md` | **Phase A 実行手順**: `boot_b` に焼くだけの mainline 起動テスト、戻し方、pstore 回収、NBD のブロッカー |
+| `10-steamos-handoff-ja.md` | **SteamOS 導入セッションの引き継ぎ**: 内蔵パーティション切替済み・黒画面で停止・次にやること（モジュール導入／ログ取得） |
+| `11-steamos-payload-ja.md` | **payload のオフライン適用**: 黒画面の見立て（モジュール/ユニット欠落 + パネル闩鎖競合）、`install_payload.sh` が落ちる理由と補完、pstore・USB NCM の観測路、`tools/steamos/` の手順 |
+| `fcc/` | FCC 提出書類の原本 PDF と抽出テキスト（`.gitignore` 済み。出典 URL は 05 を参照） |
+| `tools/steamos/` | SteamOS ルートイメージを PC 側で組み立てる道具（payload 適用・最終処理・vendor ファーム回収/配置・起動ログ永続化）。`tools/steamos/README.md` |
 | `sources/` | 上記の元データ（`DSH/tb710fu-droidspaces/` の各文書と `device-reads/reports/` の写し） |
 
 元データの正典は残してある（このディレクトリは写し・要約であって移動ではない）:
 
 - `~/DSH/tb710fu-droidspaces/`（手順書 + スクリプト + 実機読み取り + 吸い出しイメージ）
 - `~/tb710fu-work/`（カーネルソース・ビルド成果物・**純正バックアップ**・AVB ツール）
+
+---
+
+## 2026-11-01 追記: 外部資料 3 件の取り込み（05〜07b）
+
+この日、ユーザーが見つけた 3 つの外部資料を解析して 05〜07b にまとめた。**結論だけ先に**:
+
+1. **mainline は「これから」ではなく「もう動いている」**。独立した 2 つの先行実装がある。
+   - `MeteoricmeteorLL/tb710fu-linux`（2026-10-06）: mainline **7.2.0** + U-Boot + Plasma 6。画面・タッチ・GPU・USB・UFS・BT 音声が動作。Wi-Fi は不安定、スピーカは歪む、サスペンド/センサ/カメラ/ペンは未着手。**ブートは GRUB+ESP ではなく「ABL → boot_b の U-Boot → linboot(raw) → linsys(ext4)」**。→ 03 の mainline 計画はこの方式に置き換えるのが正解（詳細 `07a`、DTS/パッチは `07b`）。
+   - `lich-wang/tb710fu-hyperos-steamos`（2026-10-22）: **アンロック不要**（ABL が AOSP テストキーを信頼する性質を利用し、純正から salt/rollback_index/props を継承して再署名）で HyperOS 4 + Linux 7.2.6 のデュアルブート。`boot_a` に kShimC を置いてメニュー起動。→ 「フッター付き boot は ABL が拒否する」という 01 の結論は、**rollback_index 既定値 0 が床より低いことが原因**の可能性が高い（`06` §3.7 に検証手順）。
+2. **FCC は「中のシリコン」を教えてくれない**。分かるのは外側（アンテナ 2 本の位置・Cavity 型・利得 −4.5〜−6.0 dBi、基板構成、充電 15–50 W、ペン充電 WPT 111–145 kHz）。**新情報は「ペン充電は本体側の WPT コイル（ループ, ASK）で行う」こと**で、これは mainline 未対応 subsystem の正体（`05`）。
+3. **やらない方がよいこと**: 07a の `sgdisk --delete=14` は**手元では userdata 本体**（= Android /data と Droidspaces が消える）。`06` の HyperOS 3 底包フラッシュも全消し。→ まず「読み取り + バックアップ + 検証」だけをやる。
 
 ---
 

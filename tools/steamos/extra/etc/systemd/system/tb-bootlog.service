@@ -1,0 +1,13 @@
+[Unit]
+Description=TB710FU persist boot diagnostics to /var/log/tb-boot (blind-boot analysis)
+DefaultDependencies=no
+After=local-fs.target systemd-modules-load.service
+Conflicts=shutdown.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/tb-bootlog
+Restart=no
+
+[Install]
+WantedBy=multi-user.target

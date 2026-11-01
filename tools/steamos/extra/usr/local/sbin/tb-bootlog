@@ -1,0 +1,45 @@
+#!/bin/sh
+# TB710FU: persist boot diagnostics on the (rw) steamos ext4 so that a blind,
+# black-screen boot can still be analysed afterwards:
+#   1. boot SteamOS (screen may stay black), wait ~3 min, power off
+#   2. boot Android, then
+#        adb shell su -c 'dd if=/dev/block/by-name/steamos bs=4M count=3072' > steamos.bin
+#   3. mount steamos.bin offline (docker, loop) and read /var/log/tb-boot/
+# Started early from multi-user.target; snapshots at 0 / 60 / 180 s.
+D=/var/log/tb-boot
+mkdir -p "$D" 2>/dev/null
+
+snap() {
+	snap=$1
+	L="$D/$snap"
+	mkdir -p "$L" 2>/dev/null
+	{
+		echo "== snapshot $snap $(date -Is)"
+		echo; echo "-- /proc/cmdline"; cat /proc/cmdline 2>&1
+		echo; echo "-- uname"; uname -a
+		echo; echo "-- failed units"; systemctl --failed --no-pager 2>&1
+		echo; echo "-- running services"; systemctl list-units --type=service --state=running --no-pager 2>&1
+		echo; echo "-- lsmod"; lsmod 2>&1
+		echo; echo "-- drm connectors"; for c in /sys/class/drm/*/status; do [ -e "$c" ] && echo "$c = $(cat "$c")"; done
+		echo; echo "-- /dev/dri"; ls -l /dev/dri 2>&1
+		echo; echo "-- /proc/fb"; cat /proc/fb 2>&1
+		echo; echo "-- udc state"; cat /sys/class/udc/*/state 2>&1
+		echo; echo "-- addresses"; ip -br a 2>&1
+		echo; echo "-- tb-native-display.log"; cat /run/tb-native-display.log 2>&1
+		echo; echo "-- tb-usb-ncm.service"; systemctl status tb-usb-ncm --no-pager 2>&1
+		echo; echo "-- tb-* services"; systemctl status 'tb-*' --no-pager 2>&1
+		echo; echo "-- journalctl -k"; journalctl -b -k --no-pager -o short-monotonic 2>&1
+		echo; echo "-- journalctl -b"; journalctl -b --no-pager -o short-monotonic 2>&1
+		echo; echo "-- dmesg"; dmesg 2>&1
+	} > "$L/report.txt" 2>&1
+	gzip -f "$L/report.txt" 2>/dev/null
+	sync
+}
+
+snap boot-00-early
+sleep 60
+snap boot-01-60s
+sleep 120
+snap boot-02-180s
+sleep 120
+snap boot-03-300s
