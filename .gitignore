@@ -19,3 +19,6 @@ work/
 # GitHub から取得したカーネルイメージ/DTB（生成物。記録は 07a/07b と fcc/gh/*.md に）
 fcc/gh/Image.gz
 fcc/gh/dtb.bin
+
+# 作者リポジトリのローカルクローン（40 GB、ビルド成果物・HyperOS 入力入り。参照のみ）
+tb710fu-hyperos-steamos/

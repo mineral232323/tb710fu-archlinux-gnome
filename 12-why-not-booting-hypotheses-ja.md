@@ -106,14 +106,14 @@
 | # | 仮説 | 根拠 | 反証・不確実性 | 検証方法 | 判定 |
 |---|---|---|---|---|---|
 | H18 | display bring-up が失敗（`tb-native-display` の modprobe 順序/闩鎖競合） | 作者も「初回は DRM off/on しないと黒」と記録 | スクリプトは rootfs に入れた（`tb-panel-cycle-py` 含む） | ssh で `/run/tb-native-display.log` と `modprobe` 成否 | ログで判別 |
-| H19 | GPU がファーム（zap）不足で `-ENODEV` → gamescope/sddm が描けない | zap は本機署名必須と作者明記 | display (KMS) 自体は GPU 無しでも出る可能性 | ssh: `dmesg | grep -i zap/msm`, `/dev/dri` 枚数 | 判別可 |
+| H19 | GPU がファーム（zap）不足で `-ENODEV` → gamescope/sddm が描けない | zap は本機署名必須と作者明記。**※ファームはもう rootfs に入れた（§10）ので、残る争点は「署名が通るか」だけ** | display (KMS) 自体は GPU 無しでも出る可能性 | ssh: `dmesg | grep -i zap/msm`, `/dev/dri` 枚数 | 判別可 |
 | H20 | USB NCM が上がらない: UDC 不在（dwc3 probe 失敗/遅延） | `usb-role-switch` のみで role 未決定 → dr_mode=peripheral に強制した（修正版） | 修正版は未検証。PHY は内蔵 =y なので probe は通りやすい | diag: `ls /sys/class/udc`、`cat /sys/kernel/debug/devices_deferred` | 判別可 |
 | H21 | gadget は張れたが host 側 IP 設定が無く繋がらない | 我々の PC は usb0 を持たない（DHCP 待ち） | 明日は `ip addr replace 172.16.42.2/24 dev usb0` を明示（`usb-tools.sh ncm-up`） | ping/telnet/ssh | 判別可 |
 | H22 | SteamOS 側 `tb-usb-ncm` が udev/systemd の順序で失敗 | サービスは `After=systemd-modules-load` | rootfs には入っている（実査済み） | ssh or 画面 | — |
 | H23 | NetworkManager が usb0 を握って udhcpd と衝突 | `90-tb710fu-usb0.conf` で unmanaged 側にしている（要確認） | ファイルは導入済み。中身は未読 | ssh: `nmcli device`, `ip a` | 判別可 |
 | H24 | firewalld が usb0 の DHCP/ssh を落とす | 作者は trusted zone に追加 | rootfs に `firewalld/zones/trusted.xml` 導入済み | ssh/`firewall-cmd --zone=trusted --list-all` | 判別可 |
 | H25 | sshd は動くが鍵/権限でログイン不能 | root の `authorized_keys` と `PermitRootLogin prohibit-password`（既定） | 実査済み。`/home/steamos` も作成済み | `ssh -vvv` | 判別可 |
-| H26 | ファーム欠落で ADSP/pmic-glink 連鎖が userspace を待たせる（audio/battery/USB PD） | 作者は本機 vendor ファーム前提 | 欠落は事実（E13）。ただし「起動自体」は止めないはず | ssh: `journalctl -b | grep -i adsp\|glink\|remoteproc` | 判別可 |
+| H26 | ファーム欠落で ADSP/pmic-glink 連鎖が userspace を待たせる（audio/battery/USB PD） | 作者は本機 vendor ファーム前提 | **E13 の欠落は §10 で解消（rootfs に注入済み）**。残るのは認証/ロード失敗の可能性 | ssh: `journalctl -b | grep -i adsp\|glink\|remoteproc` | 判別可 |
 
 ### F. 「もう検証済み／過去に排除済み」の仮説（再テスト不要）
 
@@ -155,6 +155,8 @@
 cd /home/ryouta/tb710fu
 python3 tools/steamos/verify_boot_image.py work/steamos/boot-fixed/*.img
 # 3 本とも busybox=aarch64 / RESULT: OK、sha256 が §6 の表と一致することを確認
+sha256sum work/steamos/steamos-root.ext4
+# 2ff5f64bbbb7d46c9e495acd1fd86f352a904f736d545ee7075f4440335b1cfa（ファーム注入後）
 fastboot devices        # 実機が fastboot に見えること
 ```
 
@@ -164,6 +166,8 @@ fastboot devices        # 実機が fastboot に見えること
 ### S1. 第一手: `visible-diag` を焼く（画面 + telnet の二重化）
 
 ```bash
+# rootfs も更新されている（ファーム注入済み）ので両方焼く
+fastboot flash steamos work/steamos/steamos-root.ext4          # 12.1 GB / 約4分
 fastboot flash boot_b work/steamos/boot-fixed/boot_b-steamos-fixed-visible-diag.img
 fastboot --set-active=b && fastboot reboot
 # 画面を 5 / 15 / 30 / 60 秒で写真に撮る（スマホで可）
@@ -212,15 +216,14 @@ ssh -i work/steamos/keys/tb710fu_ed25519 -o StrictHostKeyChecking=no root@172.16
 | ssh が通らないが画面にログ | fbcon は動くので画面から読む | ログの最終行で切り分け |
 | どちらも無い | rootfs mount/switch_root で失敗（H14/H15）。diag の telnet から手で mount を試す | §5 S2-1 へ |
 
-### S4. ファーム注入（起動が確認できたら）
+### S4. ファーム注入 — **もう終わっている**（§10）
+
+`work/steamos/steamos-root.ext4` には 2026-11-02 01:4x 時点で vendor ファーム一式が入っている
+（`/usr/lib/firmware` 91 ファイル / 42 MB、`e2fsck` クリーン）。**Android を起動して吸い出す工程は不要**。
+再注入したいときだけ:
 
 ```bash
-# Android に戻して vendor ファーム + pstore 回収（userdata は初期化される）
-fastboot --set-active=a && fastboot reboot
-bash tools/steamos/fetch_vendor_firmware.sh
-python3 tools/steamos/map_vendor_firmware.py     # 欠けは MISSING で出る
-bash tools/steamos/inject_firmware.sh            # rootfs へ（要: 現在の rootfs が work/ にあること）
-fastboot flash steamos work/steamos/steamos-root.ext4
+bash tools/steamos/inject_firmware.sh    # work/steamos/firmware/ → rootfs イメージ
 ```
 
 ### S5. 起動後の後始末
@@ -241,6 +244,8 @@ ssh ... root@172.16.42.1 'resize2fs /dev/sda15 && df -h /'
 | `work/steamos/boot-fixed/boot_b-steamos-fixed-diag.img` | `tb710fu.diag` 強制（NCM + telnetd） | `c031f06c7f1878f7ab0d2458c504ae5eaf71fcbfb87a7ec07f7ef8dbee218bfb` |
 | `work/steamos/boot-fixed/boot_b-steamos-fixed-visible-diag.img` | diag + `simple-framebuffer` 有効（画面にログ） | `d5f113de184683e4112f9551bd7f4af5aabeb61ef6470112e1cfa1d00e437c3b` |
 | `work/steamos/dtb/{usb-peripheral,diag,visible-diag}.{dts,dtb}` | DTB 3 種（差分は §7） | `06ab5695…`, `9ec14d85…`, `49bd408d…`（`work/steamos/dtb/`） |
+| `work/steamos/steamos-root.ext4` | **ファーム注入済み rootfs**（payload + 91 ファームファイル） | `2ff5f64bbbb7d46c9e495acd1fd86f352a904f736d545ee7075f4440335b1cfa` |
+| `work/steamos/firmware/` | 作者 DTB が要求するファーム一式（91 files / 42 MB、tplg は TDM 化済み） | — |
 | `work/steamos/kernel-out/config-good.txt` | 旧 Image から抽出した正しい config（再ビルドの正典） | — |
 | `tools/steamos/verify_boot_image.py` | boot イメージ検証（busybox arch / DTB 埋込 / cmdline） | — |
 | `tools/steamos/pack_boot_fixed.sh` | 上記 3 本を再生成 + 検証 | — |
@@ -290,3 +295,47 @@ ssh ... root@172.16.42.1 'resize2fs /dev/sda15 && df -h /'
 - 作者のカーネル/ビルド手順: `work/lichwang/docs/linux-kernel.md`, `work/lichwang/kernel/build.sh`,
   `work/lichwang/docker/kernel-build/Dockerfile`
 - kShimC の制約: `work/kshim-build/BUILD-NOTES.md`
+
+---
+
+## 10. 追加調査（2026-11-02 01:00 頃）— 作者リポジトリのローカルクローンとファーム
+
+このリポジトリの隣に **`tb710fu-hyperos-steamos/`（40 GB）** がある（`lich-wang/tb710fu-hyperos-steamos` の
+クローン、HEAD `499d7f9`）。**ビルド成果物と入力が丸ごと入っていた**ので、これを調査した（`.gitignore` に追加済み）。
+
+### 10-1. 中身
+
+| パス | 内容 |
+|---|---|
+| `work/firmware/` | **本機 vendor ファーム**（`qcom/sm8650/xiaoxin/gt/adsp.mdt` + 分割セグメント、`cdsp.mdt` + …、`*_dtb.mdt`、`*.jsn` ×5、`gen70900_zap.mbn`、`novatek/novatek_nt36532_fw.bin`） |
+| `work/port/x_vendor_a/` | **本機 vendor パーティションの抽出**（`firmware_mnt/image`, `firmware/`, `etc/audio/sku_pineapple*` など） |
+| `work/hyperos4_yupei/`（19 GB）、`work/yupei-ota_*.zip`（9.3 GB） | HyperOS 4 ポートの入力 |
+| `work/tb710fu-linux/` | Meteoric リポジトリのクローン（`board/`, `firmware/`, `kernel/sources/.../aw882xx_acf.bin`） |
+| `work/tb710fu-linux/firmware/tb710fu-firmware-20261005.tar.gz` | **Meteoric のファーム束**（37 MB）: `vpu33_4v.mbn`, `Lenovo-TB710FU-tplg.bin`, `aw882xx_acf.bin`, `awinic/aw88461_tb710fu.bin`, `qca/*`（BT）, `ath12k/WCN7850/hw2.0/board-2.bin(.community)` |
+| `work/boot_b-steamos-clean.img` | ここにも kShimC boot イメージがあった（**やはり x86_64 busybox**, sha `70962caf…`） |
+| `tools/patch_tplg.py` | tplg の `I2S_SINK(0x0700100A) → TDM_SINK(0x0700100E)` パッチャ（作者のもの） |
+| `docs/*.ja.md`, `AGENT.ja.md`, `README.ja.md` | 作者ドキュメントの日本語版（未追跡。参照は英語版でも可） |
+
+### 10-2. ファームは「手元で完全に揃う」ことが判明
+
+- 作者 DTB が要求する `.mdt + 分割セグメント` は `work/firmware` に**そのまま**入っている。
+  欠けて見える `adsp.b25`, `adsp.b55`, `cdsp.b14` は **`p_filesz = 0` のゼロ長セグメント**で、
+  カーネルの `drivers/soc/qcom/mdt_loader.c` が `if (phdr->p_filesz)` で**読み飛ばす**（該当行を確認済み）→ 欠落ではない。
+- 足りない `vpu33_4v.mbn`, `Lenovo-TB710FU-tplg.bin`, `aw882xx_acf.bin`, `awinic/aw88461_tb710fu.bin` は
+  Meteoric のファーム束から取れる。**tplg は作者の `patch_tplg.py` と同じ I2S→TDM 置換を適用**
+  （`I2S=1 → TDM=1` を確認）。
+- これを `work/steamos/firmware/`（**91 files / 42 MB**）に staging し、**rootfs イメージへ注入済み**
+  （`e2fsck` クリーン、新 sha256 `2ff5f64bbbb7d46c9e495acd1fd86f352a904f736d545ee7075f4440335b1cfa`、
+  イメージ内 tplg も `I2S=0 / TDM=1` を確認）。
+
+→ **「Android を起動してファームを吸い出す」工程は不要になった**（Android 起動が要るのは pstore 回収など別目的のみ）。
+→ H19（GPU zap 欠落）と H26（ADSP 由来）は「ファームがある」前提に変わり、残る争点は**署名/認証が通るか**だけ。
+
+### 10-3. この調査で補強されたこと / 変わったこと
+
+- **クローンの `work/boot_b-steamos-clean.img` も x86_64 busybox**。素性（作者のリリース物か、x86 ホストでの
+  ローカルビルドか）は不明だが、**「x86_64 ホストでこのレシピを回すと必ずこの壊れ方をする」**という H1 を補強する。
+- ファームが揃ったので、明日の検証は **「rootfs にファーム入り + 修正 Image の boot」** の 1 回で
+  「init が走るか」「display が出るか」「gamescope まで行くか」を同時に見られる。
+- 一方で**ベースラインが 1 本しか無くなる**（ファーム無しの切り分けは後退）。もし起動がファーム起因で
+  乱れるようなら、`work/steamos/backup/steamos-root.ext4.pre-payload2` からファーム無し版を作り直せる。
