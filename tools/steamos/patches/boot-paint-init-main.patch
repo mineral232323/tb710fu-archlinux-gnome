@@ -1,0 +1,74 @@
+--- work/steamos/tmp/main.c	2026-11-02 08:24:58.210655886 +0900
++++ work/steamos/tmp/main.c.patched	2026-11-02 08:25:21.431758522 +0900
+@@ -119,6 +119,55 @@
+ 
+ #include <kunit/test.h>
+ 
++
++/* ---------------- TB710FU boot-visualisation (temporary) ---------------- */
++#include <linux/timer.h>
++
++#define TB_FB_PADDR	0xd5100000UL
++#define TB_FB_STRIDE	0x3200
++#define TB_FB_SIZE	0x1900000UL
++#define TB_FB_Y		64
++#define TB_FB_X(i)	(64 + (i) * 96)
++
++static void __iomem *tb_fb;
++
++static void tb_fb_paint(int idx, u32 color)
++{
++	void __iomem *p;
++	int x, y;
++
++	if (!tb_fb)
++		tb_fb = memremap(TB_FB_PADDR, TB_FB_SIZE, MEMREMAP_WC);
++	if (!tb_fb)
++		return;
++	for (y = 0; y < 64; y++) {
++		p = tb_fb + (TB_FB_Y + y) * TB_FB_STRIDE + TB_FB_X(idx) * 4;
++		for (x = 0; x < 64; x++)
++			writel(color, p + x * 4);
++	}
++}
++
++static struct timer_list tb_fb_timer;
++
++static void tb_fb_tick(struct timer_list *t)
++{
++	static int n;
++
++	/* a new white block every second at x = 1024.. -> proves the timer runs */
++	tb_fb_paint(10 + (n++ % 8), 0x00ffffff);
++	mod_timer(t, jiffies + HZ);
++}
++
++static int __init tb_fb_late_init(void)
++{
++	tb_fb_paint(2, 0x000000ff);	/* blue: every initcall level completed */
++	timer_setup(&tb_fb_timer, tb_fb_tick, 0);
++	mod_timer(&tb_fb_timer, jiffies + HZ);
++	return 0;
++}
++late_initcall(tb_fb_late_init);
++/* ---------------- end TB710FU boot-visualisation ---------------- */
++
+ static int kernel_init(void *);
+ 
+ /*
+@@ -1172,6 +1221,7 @@
+ 	kcsan_init();
+ 
+ 	/* Do the rest non-__init'ed, we're now alive */
++	tb_fb_paint(0, 0x00ff0000);	/* red: start_kernel reached rest_init */
+ 	rest_init();
+ 
+ 	/*
+@@ -1546,6 +1596,7 @@
+ 	wait_for_completion(&kthreadd_done);
+ 
+ 	kernel_init_freeable();
++	tb_fb_paint(1, 0x0000ff00);	/* green: initcalls done, init about to run */
+ 	/* need to finish all async __init code before freeing the memory */
+ 	async_synchronize_full();
+ 

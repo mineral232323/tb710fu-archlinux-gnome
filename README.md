@@ -31,6 +31,7 @@
 | `10-steamos-handoff-ja.md` | **SteamOS 導入セッションの引き継ぎ**: 内蔵パーティション切替済み・黒画面で停止・次にやること（モジュール導入／ログ取得） |
 | `11-steamos-payload-ja.md` | **payload のオフライン適用**: 黒画面の見立て（モジュール/ユニット欠落 + パネル闩鎖競合）、`install_payload.sh` が落ちる理由と補完、pstore・USB NCM の観測路、`tools/steamos/` の手順 |
 | `12-why-not-booting-hypotheses-ja.md` | **「なぜ起動しないか」仮説集と検証計画**: 埋め込み initramfs の busybox が x86_64 だった真因、観測チャネルが死んでいる理由（fb disabled / pstore=m / panic=0）、26 仮説と切り分け手順、修正 Image + boot 3 種 + ファーム注入済み rootfs |
+| `13-steamos-first-light-ja.md` | **初の実機到達**: aarch64 busybox 修正で kernel→initramfs→diag→USB NCM→telnet まで動作。残る問題は DPU の SMMU フォールトで画面が kShimC のメニューのまま。次回手順（fastboot 不要の dd 更新含む） |
 | `fcc/` | FCC 提出書類の原本 PDF と抽出テキスト（`.gitignore` 済み。出典 URL は 05 を参照） |
 | `tools/steamos/` | SteamOS ルートイメージを PC 側で組み立てる道具（payload 適用・最終処理・vendor ファーム回収/配置・起動ログ永続化・boot イメージ検証/再パック）。`tools/steamos/README.md` |
 | `sources/` | 上記の元データ（`DSH/tb710fu-droidspaces/` の各文書と `device-reads/reports/` の写し） |
