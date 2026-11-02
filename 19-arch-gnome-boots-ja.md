@@ -309,3 +309,43 @@ mutter は「所有者が root(0) か自分」のときだけ受け付けるた�
 
 **注意**: ログイン画面でもパスワード入力が必要なため、オンスクリーンキーボードを使えるように
 `/etc/dconf/db/gdm.d/00-a11y` で `screen-keyboard-enabled=true` を設定済み（GDM 用 dconf）。
+
+---
+
+## 14. 追記: 日本語フォント・日本語 UI・IME（2026-11-03 08:08）
+
+### フォント
+
+- `noto-fonts-cjk`（181.85 MiB DL / 298.79 MiB）を導入
+- `/etc/fonts/local.conf` で **日本語優先**を設定:
+  - `sans-serif:lang=ja` → Noto Sans CJK JP
+  - `serif:lang=ja` → Noto Serif CJK JP
+  - `monospace:lang=ja` → Noto Sans Mono CJK JP
+  - ラテン文字の generic は従来どおり（`sans-serif` → Noto Sans）
+- ※ `serif` 判定は `compare="eq"` にしないと `sans-serif` にもマッチする（ハマりどころ）
+
+### 日本語 UI + フォルダ名は英語
+
+- `/etc/locale.gen` に `ja_JP.UTF-8` を追加して `locale-gen`
+- `/etc/locale.conf` → `LANG=ja_JP.UTF-8`
+- `/var/lib/AccountsService/users/arch` に `Language=ja_JP.UTF-8`
+- XDG フォルダ名は英語のまま:
+  - `~/.config/user-dirs.dirs` に English の完全なエントリ（Desktop/Downloads/Documents/.../Projects）
+  - `~/.config/user-dirs.locale` は `en_US.UTF-8`
+  - ※ `xdg-user-dirs-update` がログイン時に `user-dirs.locale` を ja に書き戻すことがあるが、
+    全エントリが書いてあれば**既存の英語ディレクトリはリネームされない**（不足分だけ日本語で作られる）
+
+### IME（日本語入力）
+
+- **重大な制約**: ALARM に `ibus-mozc` は無い（AUR 不可）。mozc は **`fcitx5-mozc` のみ**。
+- GNOME Wayland (mutter 51) は `zwp_text_input_v3` はあるが **`zwp_input_method_v2` が無い**ため、
+  fcitx5 のネイティブ Wayland IM は使えない。
+  ただし **GTK の IM モジュール経由**なら動く（`GTK_IM_MODULE=fcitx`）。
+- 構成:
+  - `fcitx5 fcitx5-mozc fcitx5-configtool fcitx5-gtk fcitx5-qt`
+  - `~/.config/environment.d/90-fcitx5.conf`:
+    `GTK_IM_MODULE=fcitx` / `QT_IM_MODULE=fcitx` / `XMODIFIERS=@im=fcitx` / `SDL_IM_MODULE=fcitx`
+  - `~/.config/autostart/fcitx5.desktop`（`fcitx5 -d --replace`）
+  - `~/.config/fcitx5/profile`: `DefaultIM=mozc`、`keyboard-us` と `mozc` の 2 つ
+- 使い方: **Ctrl+Space** で日本語入力 ON/OFF。GNOME のアプリ（端末・Epiphany 等）で入力できることを確認済み。
+- 未検証: Chromium（Wayland の text-input 経路）での IME。必要なら Chromium を X11 モードで使う手がある。
