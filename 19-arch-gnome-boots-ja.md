@@ -227,3 +227,35 @@ bluetoothctl disconnect <MAC>; bluetoothctl connect <MAC>
 
 **状態**: `bluetooth` は `enable` 済み、キーボードは Paired/Bonded/Trusted、`uhid` は起動時ロード。
 ※ 再起動後に自動接続されるかは未検証（必要なら `bluetoothctl connect` を systemd で自動化）
+
+---
+
+## 12. 追記: サスペンドが動くようになった（2026-11-03 07:45）
+
+**結論: §8 の「サスペンドで PSHOLD リセット」は、WiFi ドライバのポーリング競合（21 参照）が
+サスペンド経路で踏まれていたのが原因だった。`tb_poll_off=1` で解決。**
+
+| テスト | 結果 |
+|---|---|
+| CUI（GNOME 停止）で `systemctl suspend` | ✅ entry → exit（リセットなし） |
+| GNOME 起動中、カーネル直接（`echo mem > /sys/power/state`） | ✅ entry → exit |
+| GNOME 起動中、logind 経由（`systemctl suspend`） | ✅ entry → exit |
+| **電源ボタンでスリープ → 復帰** | ✅ 3 回連続成功（07:41:38 / 07:42:45 / 07:44:09） |
+
+設定は通常運用に戻した:
+- `power-button-action = suspend`
+- `sleep-inactive-battery-type = suspend`（1200 秒）/ `sleep-inactive-ac-timeout = 0`
+- `/etc/systemd/sleep.conf.d/10-tb-s2idle.conf` の `MemorySleepMode=s2idle` は継続
+
+### 復帰時の「カクつき」の正体（実測）
+
+| 時刻 | 出来事 |
+|---|---|
+| +0 s | `PM: suspend exit` |
+| +0〜4 s | **タッチコントローラの FW 死亡検知 → ファーム再書き込み**（`touch FW dead, re-flashing`、245 KB を SPI 転送）。この間タッチ無効 |
+| +1 s | NetworkManager 起床処理、WiFi 再接続モードへ |
+| **+9 s** | WiFi 接続開始（`auto-activating connection 'Buffalo-G-E228'`）→ 確立 |
+| 以降 | BT キーボード再接続、PipeWire 復帰、GNOME アンロック/描画再初期化 |
+
+＝「落ちたデバイス（タッチ・WiFi・BT）の復帰待ち」であり、異常ではない。
+ロック画面を挟まない設定（`lock-enabled=false`）にすると体感は軽くなる（任意）。

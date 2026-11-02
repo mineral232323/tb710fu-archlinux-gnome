@@ -40,6 +40,7 @@
 | `19-arch-gnome-boots-ja.md` | **Arch Linux ARM + GNOME 起動成功**: sparse flash の地雷（古い inode 残留→"Bad message"）を raw dd で解決、mirror/sandbox/Landlock、GNOME グループの webkit、`/tmp/.X11-unix` と GDM オートログイン。KDE は KWin の DRM 制約で黒。実測ステータスと次の手順 |
 | `20-charging-state-ja.md` | **充電表示バグの原因と修正**: qcom_battmgr が充電中に負の current_now を報告 → UPower が放電と誤認。モジュール差し替え（無条件符号反転）+ 充電上限 80→100 で解決。DTB 版 boot も準備済み |
 | `21-ath12k-oops-ja.md` | **フリーズ/ブラックアウトの真因**: ath12k の TB710FU CE ポーリングと NAPI の競合によるカーネル Oops（`netif_receive_skb_list_internal`）。WiFi 高負荷で発生、復旧と回避策（NCM で転送、文字サイズで拡大）。**`options ath12k tb_poll_off=1` で解決**（1.28GB ソーク・再起動後とも Oops 0） |
+| `19-arch-gnome-boots-ja.md` §12 | **サスペンド解決**: 原因は WiFi ポーリング競合。電源ボタン suspend が 3 回連続成功。復帰時のカクつきはタッチ FW 再書込み + WiFi 再接続待ち（+9 秒） |
 | `fcc/` | FCC 提出書類の原本 PDF と抽出テキスト（`.gitignore` 済み。出典 URL は 05 を参照） |
 | `tools/steamos/` | SteamOS ルートイメージを PC 側で組み立てる道具（payload 適用・最終処理・vendor ファーム回収/配置・起動ログ永続化・boot イメージ検証/再パック）。`tools/steamos/README.md` |
 | `sources/` | 上記の元データ（`DSH/tb710fu-droidspaces/` の各文書と `device-reads/reports/` の写し） |
