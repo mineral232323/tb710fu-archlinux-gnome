@@ -90,3 +90,38 @@ fastboot flash boot_b  work/steamos/boot-routing/boot_b-steamos-routing.img
 | `work/arch/boot/boot_b-arch-debug.img` / `boot_b-arch-diag.img` | デバッグ用 boot（背面 NCM/telnet 付き） |
 | `work/arch/Image-archdbg` | 上記 initramfs 変更版カーネル |
 | `work/arch/tb-{usb-route,wifi,growfs}` 相当 | ユニット/スクリプト |
+
+---
+
+## 7. 追記: 音声・ペン・タッチも動作（2026-11-02 23:20）
+
+- **音声**: サウンドカード `0 [LenovoTB710FU]: sm8650 - Lenovo-TB710FU` を認識（`snd-soc-aw882xx` を
+  `/etc/modules-load.d` で自動ロード）。SteamOS と同じ構成を移植:
+  - `/etc/wireplumber/wireplumber.conf.d/56-tb710fu-audio.conf`（UCM を使わず **pro-audio** プロファイル、
+    sink `alsa_output.platform-sound.pro-output-0` = 「TB710FU 扬声器」、S16LE 48 kHz、suspend 無効）
+  - `57-tb710fu-noinput.conf`（内蔵マイクの pro-input を無効化）
+  - `/usr/local/sbin/tb-audio-init`（`amixer` で `SECONDARY_TDM_RX_0 Audio Mixer MultiMedia1` と
+    `aw882xx_rx_switch`、`aw_dev_*_switch`/`volume` を設定）+ `tb-audio-init.service` 有効
+  - テスト: `pw-play` で 440 Hz → **アンプが `aw882xx_start_pa: start success` で鳴動（ユーザー確認）**
+- **ペン**: 作者の `61-tb710fu-pen.hwdb`（`EVDEV_ABS_00/01 = 117 units/mm`）と
+  `61-tb710fu-pen.rules` を導入 → `systemd-hwdb update` で
+  `EVDEV_ABS_00=::117 / EVDEV_ABS_01=::117 / ID_INPUT_TABLET=1` が付与され、libinput が認識。
+- **タッチ・ペンとも GNOME 上で反応を確認**（ユーザー確認）。
+- **再起動テスト**: 再起動後も GNOME オートログイン、サウンドカード自動ロード＋シンク復帰、
+  ペン hwdb 適用、`systemctl --failed` 0 を確認。
+
+### 音声の要点（移植時に知っておくこと）
+
+- このカードに **UCM プロファイルは無い**（SteamOS も UCM を使っていない）。`api.alsa.use-ucm=false` +
+  `device.profile = "pro-audio"` で PipeWire に直接乗せる。
+- 4 スピーカは **SECONDARY_TDM_RX_0 / MultiMedia1**（4ch を 8slot×32bit の TDM に載せる）。
+  フロントエンドはステレオで、カーネル側の MFC マップが L/R を TDM スロット 0,2 / 1,3 に写す。
+- **`session.suspend-timeout-seconds = 0` 必須**（レジュームのたびにアンプが TDM クロックに再ロックし、
+  失敗すると無音になることがある）。
+- ADSP が先に立ち上がらないとカードが出ないので `tb-adsp-audio-check.service` も有効化（25 秒以内に
+  カードが無ければ ADSP を再起動）。
+
+### ペンの要点
+
+- NT36532 のペンは X/Y を 0–32000 / 0–20000 で出し、**解像度を申告しない**。libinput は解像度の無い
+  tablet を無視するため、hwdb で `EVDEV_ABS_00/01` に 117 units/mm（12.7 型 16:10 = 273.5×171 mm）を設定する。
