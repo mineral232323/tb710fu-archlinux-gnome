@@ -180,3 +180,22 @@ sudo pacman -S <pkg>
 
 > パスワードは `passwd` で変更してください。`pacman` を直接 `/usr/bin/pacman` で呼ぶと
 > サンドボックスエラーになるので、通常はラッパー経由（`pacman`）で使う。
+
+---
+
+## 10. 追記: ブラウザとオンスクリーンキーボード（2026-11-03 01:00）
+
+| ブラウザ | 状態 | 備考 |
+|---|---|---|
+| **Epiphany (GNOME Web)** 51.2 | **OSK 入力 OK**（タッチだけで使える） | GTK4/WebKitGTK。`pacman -S epiphany`（webkit2gtk 込み ~40 MiB）。WebKit 系のため一部サイト互換は弱い |
+| Chromium 156 | OSK 不可 | `--ozone-platform=wayland --enable-wayland-ime` でも OSK が出ない（Wayland text-input-v3 実装不足）。物理キーボードがあれば GPU レンダリングで快適 |
+| Firefox 159 | OSK 不可 | 同上。物理キーボード用 |
+
+- GNOME の OSK は `gsettings set org.gnome.desktop.a11y.applications screen-keyboard-enabled true` で有効化
+  （GTK アプリでは動作確認済み）
+- Chromium の起動フラグは `~/.config/chromium-flags.conf` に
+  `--ozone-platform=wayland` / `--enable-wayland-ime` を記載（Arch の chromium ラッパーが読む）
+- インストールは **NCM 経由**で行うこと（WiFi は ath12k クラッシュのリスク、21 を参照）
+  - Chromium 156: 123.8 MiB / Firefox 159: 68.9 MiB / Epiphany: 3.6 MiB（+webkit2gtk 35 MiB）
+- Bluetooth は `systemctl enable --now bluetooth` で有効化済み（`hci0` 認識）。
+  キーボードはペアリング待ち（`bluetoothctl devices` 空）
