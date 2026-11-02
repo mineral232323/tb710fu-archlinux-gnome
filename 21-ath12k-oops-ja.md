@@ -59,3 +59,40 @@ Internal error: Oops: 0000000096000044 [#1] SMP
 - 「画面が黒くなった」ときは**画面設定を疑う前に** `journalctl -b -1` を必ず見る
   （今回は Oops が残っていて、原因が WiFi ドライバだと分かった）
 - カーネル Oops はユーザー空間からは回復できないので、電源長押しが必要
+
+---
+
+## 解決（2026-11-03 07:35）
+
+**結論: 作者パッチに既に用意されていたロード時オプション `tb_poll_off=1` を有効化するだけで直る。**
+
+```bash
+# /etc/modprobe.d/ath12k-tb710fu.conf
+options ath12k tb_poll_off=1
+```
+
+- 作者は `ath12k/ core.c` に `tb_poll_off` モジュールパラメータを実装済みで、コメントに
+  *"MSI does fire on this board (DP_EXT_IRQ/ce counts > 0), so NAPI runs; tb_poll_off=1 (load time)
+  skips the acm47 periodic poller that services the same SRNGs concurrently with NAPI."* とある。
+  つまり **MSI は実際に来ていて NAPI が動く**ため、20ms 周期のポーラーは二重処理＝競合の元だった。
+- `tb_poll_off=1` でポーラーを止めると、RX 処理は通常の NAPI（softirq 文脈）だけになるので
+  競合が消える。softirq 文脈警告 `ieee80211_rx_list` も出なくなる。
+
+## 検証結果
+
+| テスト | 結果 |
+|---|---|
+| リロード直後のポーリング | `tb_poll_ticks = 0`（停止） |
+| WiFi 高負荷（128 MB × 3） | 3/3 成功、~5.2 MB/s、**Oops 0** |
+| ソーク（128 MB × 10 = 1.28 GB 連続） | **10/10 成功・切断なし・Oops 0** |
+| 再起動後 | `tb_poll_off=1` 自動適用、`ticks=0`、WiFi 自動接続、ダウンロード 2/2 成功、**Oops 0** |
+| `ieee80211_rx_list` 警告 | 修正前は毎回出ていた → 修正後 0 件 |
+
+**復旧方法**: WiFi が不安定になったら `/etc/modprobe.d/ath12k-tb710fu.conf` を
+`options ath12k tb_poll_off=0` に戻して再起動（ただし競合クラッシュのリスクは戻る）。
+
+## 補足
+
+- 起動時に `ath12k_bss_assoc → alloc_workqueue_noprof` の WARN が 1 回出る（作者の `tb710fu_ps_wq`
+  由来）。動作には影響していない。
+- スループットは実測 ~43 Mbps（この環境の AP 側の都合もあり得る）。安定性優先。
