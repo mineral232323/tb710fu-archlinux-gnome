@@ -34,6 +34,7 @@
 | `13-steamos-first-light-ja.md` | **初の実機到達**: aarch64 busybox 修正で kernel→initramfs→diag→USB NCM→telnet まで動作。残る問題は DPU の SMMU フォールトで画面が kShimC のメニューのまま。次回手順（fastboot 不要の dd 更新含む） |
 | `14-steamos-boots-ja.md` | **SteamOS 起動成功**: 内蔵パネルに Steam UI。効いた 7 点（initramfs 修正・payload・ファーム・fs 拡張・Steam 展開・sudoers・wifi-on +x）、実測ステータス、再現手順、既知の問題（Steam ドメインがネットワーク側で遮断） |
 | `15-steam-login-warp-ja.md` | **Steam ログイン成功 + WARP 永続化**: 回線が Steam ドメインを遮断 → Cloudflare WARP(arm64) を導入。カーネルにポリシールーティング(`IP_MULTIPLE_TABLES`)を追加、boot_b は SteamOS 上から `dd`（`/dev/sde41`）。overlay `/etc` の罠で起動時にユニットが見えない件も解決 |
+| `16-how-we-booted-ja.md` | **起動までの全記録（まとめ）**: 症状→調査→真因(busybox arch)→修正→init/switch_root→systemd→display→Steam→WARP を一本化。決定的だった変更 9 点、現在の起動チェーン、ゼロからの再現手順、落とし穴 8 件 |
 | `fcc/` | FCC 提出書類の原本 PDF と抽出テキスト（`.gitignore` 済み。出典 URL は 05 を参照） |
 | `tools/steamos/` | SteamOS ルートイメージを PC 側で組み立てる道具（payload 適用・最終処理・vendor ファーム回収/配置・起動ログ永続化・boot イメージ検証/再パック）。`tools/steamos/README.md` |
 | `sources/` | 上記の元データ（`DSH/tb710fu-droidspaces/` の各文書と `device-reads/reports/` の写し） |
