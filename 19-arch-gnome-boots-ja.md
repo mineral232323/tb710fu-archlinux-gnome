@@ -125,3 +125,37 @@ fastboot flash boot_b  work/steamos/boot-routing/boot_b-steamos-routing.img
 
 - NT36532 のペンは X/Y を 0–32000 / 0–20000 で出し、**解像度を申告しない**。libinput は解像度の無い
   tablet を無視するため、hwdb で `EVDEV_ABS_00/01` に 117 units/mm（12.7 型 16:10 = 273.5×171 mm）を設定する。
+
+---
+
+## 8. 追記: サスペンドは「ハードリセット」する（2026-11-02 23:30）
+
+**症状**: 電源ボタン → ロック画面 → 画面消灯 → **そのまま再起動**。`systemctl suspend` でも同じ。
+
+**確認したこと**
+
+| 項目 | 結果 |
+|---|---|
+| `/sys/power/mem_sleep` | 既定は `s2idle [deep]`。`/etc/systemd/sleep.conf.d/10-tb-s2idle.conf` で `MemorySleepMode=s2idle` を指定したが同じ結果 |
+| 直前のジャーナル（永久保存） | 最後の行は `PM: suspend entry (s2idle)`。`suspend exit` は無い |
+| pstore（ramoops） | **空**。`CONFIG_PSTORE_CONSOLE` / `PSTORE_PMSG` が無効で、コンソールの常時記録が無い。かつカーネルパニックではなく **PSHOLD リセット**（前セッションの観測と同じ）なので dmesg も残らない |
+| 同時刻の dmesg | `dsi_err_worker: MDP FIFO underflow, sw_reset skipped (TB710FU)`（表示の suspend 経路で DSI エラー） |
+| 再現性 | `systemctl suspend` で 100%（1 回試行で再現） |
+
+**見立て**: ディスプレイ（msm/DSI）の suspend 経路で DPU/DSI が FIFO underflow を起こし、
+その後のハードウェア/ファームウェアが PSHOLD リセットをかけている（カーネルはパニックしていない）。
+SteamOS でも `deep` は不安定で s2idle にしており、その s2idle でも本構成ではリセットする。
+
+**当面の措置（済）**
+
+- GNOME: `power-button-action=nothing`（電源ボタンで suspend しない）
+- GNOME: `sleep-inactive-ac-type=nothing` / `sleep-inactive-battery-type=nothing`（自動サスペンド無効）
+- 画面のブランク/ロックは通常どおり動く
+
+**今後やるなら（未着手）**
+
+1. `CONFIG_PSTORE_CONSOLE=y`（+ 必要なら `PSTORE_PMSG=y`）でカーネルを再ビルドし、suspend 直前の
+   コンソールを pstore に残して原因を特定する
+2. msm display の suspend を回避する実験: suspend 直前に DPMS off / msm を unbind する、
+   `pm_test` で subsystem を絞る
+3. ファームウェア/PSHOLD 要因なら mainline では解決困難（SteamOS でも deep 不安定の記録あり）
