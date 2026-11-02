@@ -1,0 +1,19 @@
+--- a/drivers/power/supply/qcom_battmgr.c
++++ b/drivers/power/supply/qcom_battmgr.c
+@@ -1819,8 +1819,8 @@
+ 	battmgr->dev = dev;
+-	battmgr->current_inverted = device_property_read_bool(dev->parent,
+-							      "qcom,battery-current-inverted");
++	/* TB710FU: the firmware/ADSP reports the battery current negative while
++	 * charging, which is the opposite of the power_supply class convention
++	 * (positive = charging into the battery). Without this, UPower computes a
++	 * positive energy-rate and reports "discharging" while the tablet charges,
++	 * so GNOME shows no charging indicator and a bogus time-to-empty.
++	 * The proper fix is the DT property qcom,battery-current-inverted on the
++	 * pmic-glink node (see 20-charging-state-ja.md); this patch is the
++	 * module-only variant that needs no boot image change.
++	 */
++	battmgr->current_inverted = true;
+ 	battmgr->baldur_usb_current_limit =
+ 		of_machine_is_compatible("lenovo,baldur");
+ 
