@@ -1,0 +1,92 @@
+# 19. Arch Linux ARM + GNOME が起動した（2026-11-02 深夜）
+
+**結果: TB710FU で Arch Linux ARM（Arch ベース・pacman）+ GNOME 51.1（Wayland）が動作し、内蔵パネルにデスクトップが出た。**
+SteamOS の検証で得た起動チェーン（kShimC + 7.2.6-tb710fu カーネル + 内蔵 initramfs）はそのまま使い、
+**rootfs を Arch Linux ARM に差し替えた**。
+
+---
+
+## 1. 現在の構成（実測）
+
+| 項目 | 状態 |
+|---|---|
+| OS | `Arch Linux ARM`（`/etc/os-release`）、pacman 7.1、gnome-shell 51.1 / mutter 51.1 / mesa 26.2.6 |
+| セッション | `Type=wayland`, `Class=user`, `Active=yes`（GDM オートログイン → GNOME） |
+| 表示 | `msm` + `panel_nt36532_wqhd_dual_dsi_dsc` + `dispcc_sm8550` + `sy7758` + `aw37503_regulator`、`DSI-1` 3200×2000、`/proc/fb = msmdrmfb`、`tb-native-display` の DRM off/on 成功 |
+| 入力 | `/dev/input/event0..4`、NVT touch/pen 認識（ペンは libinput が「resolution 無し」で無視＝要 hwdb） |
+| 音声 | PipeWire 稼働（ユーザーセッション） |
+| WiFi | `wlp1s0` / `phy0` 出現（`ath12k_wifi7` + tb710fu オーバーライド）。接続は NetworkManager/GNOME 設定から |
+| 遠隔 | USB NCM（`usb0` 172.16.42.1）+ sshd、`tb-usb-route` が ARP から PC を gateway に設定 |
+| ストレージ | `/dev/sda15` 126 GiB（使用 6.4 GiB / 空き 120 GiB） |
+| 失敗ユニット | **0** |
+
+---
+
+## 2. 道のりで踏んだ罠（重要）
+
+1. **sparse flash が古いデータを残す** — `fastboot flash` はスパースイメージのゼロ領域を書かないため、
+   過去の SteamOS の inode table が残り **`/etc` が "Bad message"** に。e2fsck で
+   「inode 655361 以降が garbage」を確認。→ **`steamos` パーティションへ raw `dd` で全バイト書き直し**
+   （diag シェル + HTTP + `wget | dd`）で解決。
+2. **diag.sh の 600 秒自動再起動** — diag モードで長い書き込み中に reboot され中断。`touch /tmp/stay` が必須。
+3. **ALARM のミラーが http→https リダイレクトで失敗** — `mirror.archlinuxarm.org` は TLS 証明書不一致。
+   → `http://mirror.csclub.uwaterloo.ca/archlinuxarm/` に変更。
+4. **pacman 7 のサンドボックスが Landlock 非対応カーネルで失敗** — `--disable-sandbox` が必要
+   （`DownloadUser = root` だけでは不十分）。
+5. **`gnome` グループは ARM ミラーに無い `webkit2gtk`（gnome-boxes 依存）で失敗** — GNOME を明示パッケージで導入。
+6. **GNOME Shell がユーザーセッションで abort** — GDM グリーターが `/tmp/.X11-unix` を gdm-greeter 所有にし、
+   ユーザーセッションの XWayland 起動が「Wrong ownership」で失敗 → Shell が落ちる。
+   → **GDM オートログイン**（グリーターを挟まない）で解消。
+7. KDE Plasma（SDDM）も試したが、**KWin が `Failed to find a working output layer configuration: Invalid argument`**
+   で描画できず（msm DPU のプレーン制約）。GNOME の mutter は通る。
+8. 初回は「Page flip failed: drmModeAtomicCommit: Invalid argument」が 1 回出るが、そのまま描画される
+   （GNOME は表示されている）。
+
+---
+
+## 3. 焼き込み／変更点（ブートチェーンは据え置き）
+
+- `boot_b` = `work/arch/boot/boot_b-arch-debug.img`
+  （`Image-routing` + usb-peripheral DTB + `panic=15` + initramfs に「switch_root 後も残る NCM/telnet」を追加）
+- rootfs = Arch Linux ARM（`work/arch/rootfs-arch/` → 4 GiB イメージ → raw dd → 初回 `tb-growfs` で 126 GiB）
+- rootfs に入れたもの: カーネルモジュール 7.2.6-tb710fu（1,653）、ファーム 3,595 ファイル、
+  `tb-usb-ncm` / `tb-usb-route` / `tb-growfs` / `tb-wifi` / `tb-native-display`（+ `tb-panel-cycle-py`）、
+  `modprobe.d/tb710fu-display.conf`、E2EE 用の静的 busybox、sshd + 鍵、sudo なしの root SSH
+- 追加設定: GDM オートログイン（`/etc/gdm/custom.conf`）、`/etc/tmpfiles.d/x11-unix.conf`、
+  pacman `--disable-sandbox` 前提、mirrorlist（uwaterloo）
+- パーティション名は `steamos` のまま（initramfs の init が `PARTNAME=steamos` を探すため）
+
+---
+
+## 4. 復旧・切り替え
+
+```bash
+# Android に戻す（slot A は無傷）
+fastboot --set-active=a
+# SteamOS に戻す
+fastboot flash steamos work/steamos/steamos-root.ext4
+fastboot flash boot_b  work/steamos/boot-routing/boot_b-steamos-routing.img
+```
+
+---
+
+## 5. 次にやること
+
+1. **WiFi 接続**（GNOME 設定 → Wi-Fi。`wlp1s0` は出ている）
+2. **音声**（AW882xx TDM + tplg + UCM の移植。SteamOS の `/usr/share/alsa/ucm2` 相当が必要）
+3. **タッチ/ペン**（ペンの解像度 hwdb を入れる。`61-tb710fu-pen.hwdb` を Arch 用に `systemd-hwdb update`）
+4. KWin/KDE を使いたい場合は **DRM プレーン制約**の回避（cursor plane 無効化 or msm 側の設定）を調査
+5. バッテリー残量・電源・サスペンド・明るさ・画面回転の検証
+
+---
+
+## 6. 成果物
+
+| 物 | 内容 |
+|---|---|
+| `work/arch/rootfs-arch/` | 調整済み Arch rootfs（ステージング） |
+| `work/arch/img/arch-root-4g.img` | 4 GiB 起動用イメージ（raw dd で書き込み） |
+| `work/arch/img/arch-root.img` | 12 GiB 版（sparse 問題のため使用せず） |
+| `work/arch/boot/boot_b-arch-debug.img` / `boot_b-arch-diag.img` | デバッグ用 boot（背面 NCM/telnet 付き） |
+| `work/arch/Image-archdbg` | 上記 initramfs 変更版カーネル |
+| `work/arch/tb-{usb-route,wifi,growfs}` 相当 | ユニット/スクリプト |
