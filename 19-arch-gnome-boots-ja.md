@@ -159,3 +159,24 @@ SteamOS でも `deep` は不安定で s2idle にしており、その s2idle で
 2. msm display の suspend を回避する実験: suspend 直前に DPMS off / msm を unbind する、
    `pm_test` で subsystem を絞る
 3. ファームウェア/PSHOLD 要因なら mainline では解決困難（SteamOS でも deep 不安定の記録あり）
+
+---
+
+## 9. 追記: 認証情報・sudo・pacman（2026-11-03 00:30）
+
+| 項目 | 設定 |
+|---|---|
+| `arch` | パスワード `arch`、`sudo` は **NOPASSWD**（`/etc/sudoers.d/10-arch`） |
+| `root` | パスワード `tb710fu`（コンソール用。SSH は従来どおり **鍵のみ** = `PermitRootLogin prohibit-password`） |
+| pacman | `/usr/local/bin/pacman` ラッパーが `--disable-sandbox` を常時付与（このカーネルは `CONFIG_SECURITY_LANDLOCK` 非対応で pacman 7 のサンドボックスが動かないため） |
+
+```bash
+# arch から
+sudo pacman -Syu
+sudo pacman -S <pkg>
+```
+
+動作確認済み: `sudo pacman -Q`（769 パッケージ）/ `sudo pacman -Sy` / `sudo pacman -S tree` → `tree` 起動 OK。
+
+> パスワードは `passwd` で変更してください。`pacman` を直接 `/usr/bin/pacman` で呼ぶと
+> サンドボックスエラーになるので、通常はラッパー経由（`pacman`）で使う。
