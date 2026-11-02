@@ -349,3 +349,38 @@ mutter は「所有者が root(0) か自分」のときだけ受け付けるた�
   - `~/.config/fcitx5/profile`: `DefaultIM=mozc`、`keyboard-us` と `mozc` の 2 つ
 - 使い方: **Ctrl+Space** で日本語入力 ON/OFF。GNOME のアプリ（端末・Epiphany 等）で入力できることを確認済み。
 - 未検証: Chromium（Wayland の text-input 経路）での IME。必要なら Chromium を X11 モードで使う手がある。
+
+---
+
+## 15. 追記: スクリーンキーボード（OSK）で日本語は不可（2026-11-03 08:40）
+
+**結論: GNOME の OSK では日本語入力できない。日本語は物理キーボード + fcitx5-mozc で使う。**
+
+### 試したことと結果
+
+| 試行 | 結果 |
+|---|---|
+| `ibus-kkc` 導入 + 入力ソースに `('ibus','kkc')` を追加 | ソースは保持されるが、OSK の地球儀キーには**英語しか出ない** |
+| `ibus engine kkc` で直接エンジン切替 | 成功（`ibus engine` が kkc を返す）が OSK には反映されない |
+| GNOME の ibus サービス / 手動 ibus-daemon / stale lock 掃除 | ibus 自体は起動できたが OSK の言語一覧は英語のまま |
+| `GTK_IM_MODULE=ibus` に切替（GNOME の IM 連携を優先） | 変化なし |
+| Chromium を X11 (XWayland) + XIM で起動 + 常時 OSK | 英字のまま（Chromium は XIM 非対応の可能性）|
+| Epiphany を X11 で起動 | GTK4 の X11 バックエンドで起動失敗 |
+
+### 構造的な理由
+
+- GNOME の OSK は **compositor の IM（GNOME 内蔵 ibus 連携）** を経由する。
+  OSK の地球儀キーは GNOME Shell の入力ソース一覧を表示するが、**ibus エンジン（kkc）が
+  その一覧に現れない**（GNOME Shell の検証/連携の問題）。
+- mutter 51 は `zwp_text_input_v3` のみ実装で **`zwp_input_method_v1/v2` 非対応**。
+  そのため squeekboard / wvkbd / maliit などの Wayland OSK は Wayland アプリでは動かない。
+  X11 専用 OSK（onboard 等）は XWayland アプリ限定。
+- したがって **OSK で日本語**は、この構成では現実的な解がない。
+  （mozc を ibus 用にビルドしても、kkc と同じ「ibus エンジンが OSK に出ない」壁に当たる）
+
+### 現在の運用（動作確認済み）
+
+- 日本語入力: **BT キーボード + fcitx5-mozc**（`Ctrl+Space`、`~/.config/environment.d/90-fcitx5.conf`
+  で `GTK_IM_MODULE=fcitx` 等、`~/.config/autostart/fcitx5.desktop` で自動起動）
+- OSK: 英字のみ（日本語が要る場面はキーボードを使う）
+- `ibus-kkc` はインストール済みだが未使用（不要なら削除可）
