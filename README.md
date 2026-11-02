@@ -36,6 +36,7 @@
 | `15-steam-login-warp-ja.md` | **Steam ログイン成功 + WARP 永続化**: 回線が Steam ドメインを遮断 → Cloudflare WARP(arm64) を導入。カーネルにポリシールーティング(`IP_MULTIPLE_TABLES`)を追加、boot_b は SteamOS 上から `dd`（`/dev/sde41`）。overlay `/etc` の罠で起動時にユニットが見えない件も解決 |
 | `16-how-we-booted-ja.md` | **起動までの全記録（まとめ）**: 症状→調査→真因(busybox arch)→修正→init/switch_root→systemd→display→Steam→WARP を一本化。決定的だった変更 9 点、現在の起動チェーン、ゼロからの再現手順、落とし穴 8 件 |
 | `17-arch-gnome-plan-ja.md` | **Arch Linux ARM + GNOME/KDE 計画**: カーネル/kShimC/initramfs はそのまま、rootfs だけ ALARM に差し替え。材料・Phase 0〜5 の手順・リスク/フォールバック・検証項目（実機書き換えは未実行） |
+| `18-arch-migration-status-ja.md` | **Arch 移行の途中経過**: Arch rootfs は書き込み済み・起動で停止（USB 消失）。原因を取るための `Image-archdbg`（switch_root 後も残る NCM/telnet）と debug/diag boot、次の観測手順・復旧手順 |
 | `fcc/` | FCC 提出書類の原本 PDF と抽出テキスト（`.gitignore` 済み。出典 URL は 05 を参照） |
 | `tools/steamos/` | SteamOS ルートイメージを PC 側で組み立てる道具（payload 適用・最終処理・vendor ファーム回収/配置・起動ログ永続化・boot イメージ検証/再パック）。`tools/steamos/README.md` |
 | `sources/` | 上記の元データ（`DSH/tb710fu-droidspaces/` の各文書と `device-reads/reports/` の写し） |
