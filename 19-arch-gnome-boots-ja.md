@@ -259,3 +259,53 @@ bluetoothctl disconnect <MAC>; bluetoothctl connect <MAC>
 
 ＝「落ちたデバイス（タッチ・WiFi・BT）の復帰待ち」であり、異常ではない。
 ロック画面を挟まない設定（`lock-enabled=false`）にすると体感は軽くなる（任意）。
+
+---
+
+## 13. 追記: 自動ログインを止めて GDM ログイン画面を出す（2026-11-03 07:55）
+
+**設定**: `/etc/gdm/custom.conf`
+
+```ini
+[daemon]
+AutomaticLoginEnable=False
+AutomaticLogin=arch
+WaylandEnable=true
+```
+
+これで起動時に **GDM のログイン画面**が出る（`arch` / `arch` でログイン）。
+
+### ハマりどころ（以前オートログインにした理由）
+
+グリーターのセッションが **`/tmp/.X11-unix` を `gdm-greeter` 所有に chown** してしまい、
+ユーザーセッションの mutter が
+
+```
+gnome-shell: Failed to start X Wayland: Wrong ownership for directory "/tmp/.X11-unix",
+             owned by 60578 but should be same as /tmp (owned by (0)) or 1001
+```
+
+で XWayland 起動に失敗 → そのまま **gnome-shell が core dump**（ログイン画面に戻る）。
+mutter は「所有者が root(0) か自分」のときだけ受け付けるため。
+
+### 修正（GDM のままログイン画面を使えるようにした）
+
+`/tmp/.X11-unix` の所有者が変わったら **root:root 1777 に戻す**イベント駆動ユニット:
+
+- `/usr/local/sbin/tb-fix-x11-unix`（root 以外なら chown、モードを 1777 に）
+- `/etc/systemd/system/tb-x11unix.service`（oneshot で上記を実行）
+- `/etc/systemd/system/tb-x11unix.path`（`PathChanged=/tmp/.X11-unix` → service を起動、enable 済み）
+- 併せて `/etc/tmpfiles.d/x11-unix.conf`（起動時の初期作成）
+
+### 検証
+
+| 項目 | 結果 |
+|---|---|
+| 起動時の画面 | GDM ログイン画面（`gnome-shell --mode=gdm`）|
+| `arch`/`arch` でログイン | ✅ `--mode=user` が起動しデスクトップへ |
+| `Wrong ownership` / `Failed to start X Wayland` | 0 件（以前は毎回）|
+| core-dump / SIGABRT | 0 件 |
+| 失敗ユニット | 0 |
+
+**注意**: ログイン画面でもパスワード入力が必要なため、オンスクリーンキーボードを使えるように
+`/etc/dconf/db/gdm.d/00-a11y` で `screen-keyboard-enabled=true` を設定済み（GDM 用 dconf）。
