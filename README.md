@@ -39,6 +39,7 @@
 | `18-arch-migration-status-ja.md` | **Arch 移行の途中経過**: Arch rootfs は書き込み済み・起動で停止（USB 消失）。原因を取るための `Image-archdbg`（switch_root 後も残る NCM/telnet）と debug/diag boot、次の観測手順・復旧手順 |
 | `19-arch-gnome-boots-ja.md` | **Arch Linux ARM + GNOME 起動成功**: sparse flash の地雷（古い inode 残留→"Bad message"）を raw dd で解決、mirror/sandbox/Landlock、GNOME グループの webkit、`/tmp/.X11-unix` と GDM オートログイン。KDE は KWin の DRM 制約で黒。実測ステータスと次の手順 |
 | `20-charging-state-ja.md` | **充電表示バグの原因と修正**: qcom_battmgr が充電中に負の current_now を報告 → UPower が放電と誤認。モジュール差し替え（無条件符号反転）+ 充電上限 80→100 で解決。DTB 版 boot も準備済み |
+| `21-ath12k-oops-ja.md` | **フリーズ/ブラックアウトの真因**: ath12k の TB710FU CE ポーリングと NAPI の競合によるカーネル Oops（`netif_receive_skb_list_internal`）。WiFi 高負荷で発生、復旧と回避策（NCM で転送、文字サイズで拡大） |
 | `fcc/` | FCC 提出書類の原本 PDF と抽出テキスト（`.gitignore` 済み。出典 URL は 05 を参照） |
 | `tools/steamos/` | SteamOS ルートイメージを PC 側で組み立てる道具（payload 適用・最終処理・vendor ファーム回収/配置・起動ログ永続化・boot イメージ検証/再パック）。`tools/steamos/README.md` |
 | `sources/` | 上記の元データ（`DSH/tb710fu-droidspaces/` の各文書と `device-reads/reports/` の写し） |
