@@ -199,3 +199,31 @@ sudo pacman -S <pkg>
   - Chromium 156: 123.8 MiB / Firefox 159: 68.9 MiB / Epiphany: 3.6 MiB（+webkit2gtk 35 MiB）
 - Bluetooth は `systemctl enable --now bluetooth` で有効化済み（`hci0` 認識）。
   キーボードはペアリング待ち（`bluetoothctl devices` 空）
+
+---
+
+## 11. 追記: Bluetooth キーボードが使えない件の修正（2026-11-03 01:05）
+
+**症状**: BT キーボード（IQUNIX MQ80 KB）はペアリング済み・接続成功になるのに、`/proc/bus/input/devices` に
+キーボードが現れず、文字入力できない。bluetoothd のログ:
+
+```
+bluetoothd: src/service.c:service_accept() input-hog profile accept failed for <MAC>
+```
+
+**原因**: `CONFIG_UHID=m` なのに **`uhid` モジュールがロードされておらず `/dev/uhid` が無い**ため、
+BLE HID (HOGP) の入力デバイスを作れなかった。
+
+**修正**:
+
+```bash
+modprobe uhid                      # /dev/uhid ができる
+echo uhid > /etc/modules-load.d/uhid.conf   # 起動時ロード
+# 再接続
+bluetoothctl disconnect <MAC>; bluetoothctl connect <MAC>
+```
+
+→ `IQUNIX MQ80 KB BT3 Keyboard`（event6, kbd）+ `... Mouse`（event7）が出現し、**入力できることを確認**。
+
+**状態**: `bluetooth` は `enable` 済み、キーボードは Paired/Bonded/Trusted、`uhid` は起動時ロード。
+※ 再起動後に自動接続されるかは未検証（必要なら `bluetoothctl connect` を systemd で自動化）
