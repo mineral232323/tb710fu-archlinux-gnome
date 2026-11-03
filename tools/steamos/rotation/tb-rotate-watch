@@ -1,0 +1,27 @@
+#!/bin/sh
+# Poll mutter's DSI-1 transform and apply the matching input calibration matrix.
+# Runs as the desktop user; calls tb-apply-matrix through sudo (NOPASSWD).
+last=""
+while true; do
+	T=$(python3 - <<'PY'
+import subprocess, re
+try:
+    out = subprocess.run(
+        ["gdbus", "call", "--session", "--dest", "org.gnome.Mutter.DisplayConfig",
+         "--object-path", "/org/gnome/Mutter/DisplayConfig",
+         "--method", "org.gnome.Mutter.DisplayConfig.GetCurrentState"],
+        capture_output=True, text=True, timeout=5).stdout
+    i = out.rfind("[(0,")
+    seg = out[i:] if i >= 0 else out
+    m = re.search(r"uint32 (\d+)", seg)
+    print(m.group(1) if m else "")
+except Exception:
+    print("")
+PY
+)
+	if [ -n "$T" ] && [ "$T" != "$last" ]; then
+		last="$T"
+		sudo /usr/local/sbin/tb-apply-matrix "$T" >/dev/null 2>&1
+	fi
+	sleep 2
+done
