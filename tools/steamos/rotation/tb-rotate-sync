@@ -1,0 +1,23 @@
+#!/bin/sh
+# TB710FU: sync the pen calibration matrix with the current display orientation
+# and restart the session (GDM autologin) so libinput picks it up.
+T=$(python3 - <<'PY'
+import subprocess, re
+out = subprocess.run(
+    ["gdbus", "call", "--session", "--dest", "org.gnome.Mutter.DisplayConfig",
+     "--object-path", "/org/gnome/Mutter/DisplayConfig",
+     "--method", "org.gnome.Mutter.DisplayConfig.GetCurrentState"],
+    capture_output=True, text=True).stdout
+i = out.rfind("[(0,")
+seg = out[i:] if i >= 0 else out
+m = re.search(r"uint32 (\d+)", seg)
+print(m.group(1) if m else "")
+PY
+)
+if [ -z "$T" ]; then
+	echo "could not detect the display transform (is a GNOME session running?)" >&2
+	exit 1
+fi
+echo "current transform: $T"
+/usr/local/sbin/tb-apply-matrix "$T"
+systemctl restart gdm

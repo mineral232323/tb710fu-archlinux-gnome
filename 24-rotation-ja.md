@@ -111,3 +111,20 @@ systemctl restart gdm
 - ペンの絶対座標は NVT digitizer（`NVTCapacitivePen`, event5）由来。Bluetooth の
   "Lenovo Tab Pen Plus" はボタン類用
 - 自動切替（回転に追従）はまだ未実装。やるなら NVT ドライバへのソフト回転 sysfs 追加が本命
+
+---
+
+## 仕上げ（2026-11-03 23:52）
+
+- **270°（transform 3）でも指・ペンとも一致**を実測確認（ペン用 `0 1 0 -1 0 1`）
+- 向きを変えたあとの 1 コマンド同期ツールを追加:
+
+```bash
+sudo /usr/local/sbin/tb-rotate-sync   # 現在の向きを検出 → ペン用マトリクス適用 → gdm 再起動
+```
+
+`tb-rotate-sync` は mutter の DisplayConfig から transform を読んで
+`tb-apply-matrix` を呼び、`systemctl restart gdm`（オートログインで復帰）まで行う。
+約 20 秒で反映される。
+
+（`tools/steamos/rotation/` に `tb-rotate-sync` / `tb-apply-matrix` / `tb-rotate-watch` を保存）
