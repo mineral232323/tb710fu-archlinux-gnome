@@ -1,8 +1,8 @@
 #!/bin/sh
-# TB710FU: apply an input calibration matrix matching the display transform (0..3)
+# TB710FU: apply an input calibration matrix for the *pen* (tablet) only.
+# Touchscreen input is already rotated by mutter with the output, so it must NOT
+# get a matrix (doing so double-rotates it).
 # 0 = normal, 1 = 90deg (left), 2 = 180deg (upside down), 3 = 270deg (right)
-# After changing the rule, the input devices must be re-triggered AND the session
-# restarted (libinput reads the matrix when the device is opened).
 case "$1" in
 0) M="1 0 0 0 1 0" ;;
 1) M="0 -1 1 1 0 0" ;;
@@ -11,10 +11,10 @@ case "$1" in
 *) echo "usage: tb-apply-matrix <0|1|2|3>"; exit 1 ;;
 esac
 cat > /etc/udev/rules.d/60-tb-rotation.rules <<RULE
-# TB710FU: rotate touch/pen input together with the display (managed by tb-rotate-watch)
-ACTION=="add|change", KERNEL=="event*", ENV{ID_INPUT_TOUCHSCREEN}=="1", ENV{LIBINPUT_CALIBRATION_MATRIX}="$M"
+# TB710FU: the touchscreen follows the output rotation automatically (mutter),
+# only the pen (tablet) needs an explicit calibration matrix.
 ACTION=="add|change", KERNEL=="event*", ENV{ID_INPUT_TABLET}=="1", ENV{LIBINPUT_CALIBRATION_MATRIX}="$M"
 RULE
 udevadm control --reload-rules
 udevadm trigger --action=change --subsystem-match=input
-echo "applied matrix=$M (restart the session to take effect)"
+echo "applied pen matrix=$M (restart the session to take effect)"

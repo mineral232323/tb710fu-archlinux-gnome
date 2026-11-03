@@ -82,3 +82,32 @@ systemctl restart gdm                     # オートログインなのでセッ
   「指は OK だがペンだけずれる」状態になっていた）。
 - `tb-rotate-watch`（自動切替）は「udev 変更 + セッション再起動」が必要なため自動化としては未完成。
   恒久対策は **NVT ドライバにソフト回転の sysfs を追加**するのが本命（再初期化不要）。
+
+---
+
+## 最終結論（2026-11-03 23:46）
+
+**タッチ（指）は mutter が出力の回転に合わせて自動変換している**（だからマトリクスを当てると
+二重回転でおかしくなる）。**マトリクスが必要なのはペン（tablet）だけ**。
+
+### 正しい設定
+
+```bash
+# タッチにはマトリクスを付けない（udev ルールから ID_INPUT_TOUCHSCREEN 行を削除）
+# ペン (ID_INPUT_TABLET) だけ、向きに応じたマトリクスを設定
+sudo /usr/local/sbin/tb-apply-matrix <0|1|2|3>
+systemctl restart gdm
+```
+
+| mutter transform | 向き | ペン用マトリクス | 確認 |
+|---|---|---|---|
+| 0 | 横向き（normal） | `1 0 0 0 1 0` | モデル上 OK（タッチは自動） |
+| 1 | 縦向き（left） | `0 -1 1 1 0 0` | モデル上 OK |
+| 2 | 180°反転（upside_down） | `-1 0 1 0 -1 1` | ✅ 指・ペン両方 OK（実測） |
+| 3 | 270°（right） | `0 1 0 -1 0 1` | モデル上 OK |
+
+- 適用のコツ: ルール変更後は `udevadm trigger --action=change --subsystem-match=input` が必須、
+  さらに**セッション再起動**（libinput はデバイス open 時にマトリクスを読む）
+- ペンの絶対座標は NVT digitizer（`NVTCapacitivePen`, event5）由来。Bluetooth の
+  "Lenovo Tab Pen Plus" はボタン類用
+- 自動切替（回転に追従）はまだ未実装。やるなら NVT ドライバへのソフト回転 sysfs 追加が本命
