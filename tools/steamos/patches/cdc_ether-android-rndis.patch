@@ -1,0 +1,20 @@
+--- a/drivers/net/usb/cdc_ether.c
++++ b/drivers/net/usb/cdc_ether.c
+@@ -21,10 +21,18 @@
+ static int is_rndis(struct usb_interface_descriptor *desc)
+ {
+-	return (desc->bInterfaceClass == USB_CLASS_COMM &&
+-		desc->bInterfaceSubClass == 2 &&
+-		desc->bInterfaceProtocol == 0xff);
++	/* TB710FU: Android phones expose RNDIS as class 224 (Wireless) /
++	 * subclass 1 / protocol 3. Without this, usbnet_generic_cdc_bind()
++	 * requires a CDC Ethernet functional descriptor and fails with
++	 * "missing cdc ether descriptor", so USB tethering never comes up.
++	 */
++	return ((desc->bInterfaceClass == USB_CLASS_COMM &&
++		 desc->bInterfaceSubClass == 2 &&
++		 desc->bInterfaceProtocol == 0xff) ||
++		(desc->bInterfaceClass == USB_CLASS_WIRELESS_CONTROLLER &&
++		 desc->bInterfaceSubClass == 1 &&
++		 desc->bInterfaceProtocol == 3));
+ }

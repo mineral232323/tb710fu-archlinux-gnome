@@ -56,3 +56,47 @@
 - **USB ホストモード OK**（キーボード・ハブ）
 - SSH: WiFi（192.168.11.223）/ 必要なら NCM（デバイスモード時）
 - 画面のログイン画面化は保留
+
+---
+
+## 5. USB テザリング（Android スマホの RNDIS）対応 — 解決
+
+### 症状
+- ハブ経由の**有線 LAN は動く**のに、**スマホの USB テザリングは繋がらない**
+- スマホ（Samsung Galaxy, `04e8:6863` tethering mode）は SuperSpeed で
+  `lsusb` に見え、`cdc_acm` が ttyACM0 を作るが、**ネットワークインターフェースができない**
+
+### 原因
+1. **`CONFIG_USB_NET_RNDIS_HOST` が無効**（カーネルに rndis_host ドライバが無い）
+2. rndis_host を入れても失敗:
+   `rndis_host 2-1:1.0: missing cdc ether descriptor`
+   - Android の RNDIS は **class 224 (Wireless) / subclass 1 / protocol 3** で列挙される
+   - カーネルの `is_rndis()`（`drivers/net/usb/cdc_ether.c`）は
+     **class 2 (COMM)/subclass 2/protocol 0xff しか受け付けない**ため、
+     CDC Ethernet 記述子チェックに進み失敗する
+   - デスクリプタは正しい: `bInterfaceClass 224 Wireless`, `bInterfaceProtocol 3 RNDIS`,
+     `bInterfaceClass 10 CDC Data`（RNDIS として完全に正しい形）
+
+### 修正
+1. `.config` に `CONFIG_USB_NET_RNDIS_HOST=m` と `CONFIG_USB_NET_CDC_MBIM=m` を追加して `make modules`
+2. `cdc_ether.c` の `is_rndis()` に**Android 型（224/1/3）を追加**（パッチ:
+   `tools/steamos/patches/cdc_ether-android-rndis.patch`）
+3. `cdc_ether.ko` を再ビルドして実機へ配置 → `depmod -a 7.2.6-tb710fu`
+   （`/root/cdc_ether.ko.bak` に旧版をバックアップ）
+
+### 結果（実測）
+```
+rndis_host 2-1:1.0 usb1: register 'rndis_host' ... RNDIS device, 7a:1a:6d:dc:24:d6
+rndis_host 2-1:1.0 enu1: renamed from usb1
+```
+- `enu1` が出現し **NetworkManager が「有線接続 1」として自動接続**
+- DHCP で `172.22.82.215/24`、デフォルト GW `172.22.82.132`（スマホ）
+- `ping -I enu1 1.1.1.1` 33ms、HTTP 200 → **インターネット疎通 OK**
+- WiFi とテザリングの同時接続も可能（NM が優先度で選択）
+
+### 補足
+- 旧インターフェース名 `usb0` は**タブレット自身の NCM ガジェット**（DOWN）。
+  スマホ側は `enu1` になるので衝突しない
+- パッチ版 `cdc_ether` は out-of-tree 扱いで taint ログが出るが動作に影響なし
+- `cdc_mbim` は `usb_cdc_wdm_register` の未解決シンボルで失敗（MBIM テザリング用。
+  RNDIS には不要。必要なら `cdc_wdm` をビルドして追加）
