@@ -1,0 +1,8 @@
+#!/bin/sh
+# TB710FU: force a display re-init by cycling suspend/resume with the RTC alarm.
+# Workaround for the occasional black panel (mutter/msm atomic commit failure or
+# DSI underflow after hotplug). Suspend/resume re-initialises the display path.
+# Usage: tb-screen-reset [seconds]   (default 2)
+S="${1:-2}"
+echo "cycling suspend/resume for ${S}s to re-init the panel..."
+rtcwake -m mem -s "$S"
