@@ -1,6 +1,8 @@
 #!/bin/sh
 # TB710FU: apply an input calibration matrix matching the display transform (0..3)
-# 0 = normal, 1 = 90deg (left), 2 = 180deg, 3 = 270deg (right)
+# 0 = normal, 1 = 90deg (left), 2 = 180deg (upside down), 3 = 270deg (right)
+# After changing the rule, the input devices must be re-triggered AND the session
+# restarted (libinput reads the matrix when the device is opened).
 case "$1" in
 0) M="1 0 0 0 1 0" ;;
 1) M="0 -1 1 1 0 0" ;;
@@ -14,14 +16,5 @@ ACTION=="add|change", KERNEL=="event*", ENV{ID_INPUT_TOUCHSCREEN}=="1", ENV{LIBI
 ACTION=="add|change", KERNEL=="event*", ENV{ID_INPUT_TABLET}=="1", ENV{LIBINPUT_CALIBRATION_MATRIX}="$M"
 RULE
 udevadm control --reload-rules
-udevadm trigger --action=change /sys/class/input/event4 2>/dev/null
-udevadm trigger --action=change /sys/class/input/event5 2>/dev/null
-# Re-init the NVT driver so libinput re-reads the calibration matrix without
-# restarting the session (touch/pen blink for ~1s).
-D=/sys/bus/spi/drivers/NVT-ts
-if [ -e "$D/spi0.0" ]; then
-	echo spi0.0 > "$D/unbind"
-	sleep 1
-	echo spi0.0 > "$D/bind"
-fi
-echo "applied matrix=$M"
+udevadm trigger --action=change --subsystem-match=input
+echo "applied matrix=$M (restart the session to take effect)"

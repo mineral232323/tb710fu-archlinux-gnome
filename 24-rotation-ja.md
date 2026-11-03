@@ -53,3 +53,32 @@ libinput の `LIBINPUT_CALIBRATION_MATRIX` を udev ルールで与えると、�
 
 - **縦向き（portrait）で運用**。タッチ・ペンとも位置が合っている状態
 - 横向きに戻す場合は、`tb-apply-matrix 0` を実行してからセッション再起動が必要（タッチの校正は要調整）
+
+---
+
+## 解決（2026-11-03 23:40 追記）
+
+**原因の追加**: `udev` ルールを書き換えても、デバイスのプロパティは**再トリガーしないと古いまま**。
+`tb-apply-matrix` に `udevadm trigger --action=change --subsystem-match=input` を追加し、
+さらに**セッション再起動**（libinput はデバイス open 時にマトリクスを読む）で反映する。
+
+```bash
+sudo /usr/local/sbin/tb-apply-matrix 2     # 角度に応じて 0〜3
+systemctl restart gdm                     # オートログインなのでセッション再起動で戻る
+```
+
+### 実測マトリクス（4 方位）
+
+| mutter transform | 向き | マトリクス | 確認 |
+|---|---|---|---|
+| 0 | 横向き（normal） | `1 0 0 0 1 0` | ✅ 指・ペン両方 OK |
+| 1 | 縦向き（left, 90°） | `0 -1 1 1 0 0` | ✅ 両方 OK |
+| 2 | 180°反転（upside_down） | `-1 0 1 0 -1 1` | ✅ 両方 OK |
+| 3 | 270°（right） | `0 1 0 -1 0 1` | 未確認（同様のはず） |
+
+- ペンの絶対座標は NVT digitizer（`NVTCapacitivePen`, event5）から来る。
+  Bluetooth の "Lenovo Tab Pen Plus"（event6/7）はボタン類用。
+  **event5 にもマトリクスが要る**ため、`ID_INPUT_TABLET` 用のルール行も必須（当初これを忘れて
+  「指は OK だがペンだけずれる」状態になっていた）。
+- `tb-rotate-watch`（自動切替）は「udev 変更 + セッション再起動」が必要なため自動化としては未完成。
+  恒久対策は **NVT ドライバにソフト回転の sysfs を追加**するのが本命（再初期化不要）。
