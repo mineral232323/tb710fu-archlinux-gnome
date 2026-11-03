@@ -40,6 +40,7 @@
 | `19-arch-gnome-boots-ja.md` | **Arch Linux ARM + GNOME 起動成功**: sparse flash の地雷（古い inode 残留→"Bad message"）を raw dd で解決、mirror/sandbox/Landlock、GNOME グループの webkit、`/tmp/.X11-unix` と GDM オートログイン。KDE は KWin の DRM 制約で黒。実測ステータスと次の手順 |
 | `20-charging-state-ja.md` | **充電表示バグの原因と修正**: qcom_battmgr が充電中に負の current_now を報告 → UPower が放電と誤認。モジュール差し替え（無条件符号反転）+ 充電上限 80→100 で解決。DTB 版 boot も準備済み |
 | `21-ath12k-oops-ja.md` | **フリーズ/ブラックアウトの真因**: ath12k の TB710FU CE ポーリングと NAPI の競合によるカーネル Oops（`netif_receive_skb_list_internal`）。WiFi 高負荷で発生、復旧と回避策（NCM で転送、文字サイズで拡大）。**`options ath12k tb_poll_off=1` で解決**（1.28GB ソーク・再起動後とも Oops 0） |
+| `22-usb-host-and-login-ja.md` | **USB ホストモード解決**（DTB を `dr_mode=otg` + `usb-role-switch` に変更 → キーボード/ハブ動作）と、**ログイン画面の試行錯誤**（GDM=黒画面, greetd+tuigreet=session 検出失敗, gtkgreet=cage でフォールバック, SDDM=greeter 即死 → オートログインに戻す）。コンソールの WARN 抑制（printk=3 4 1 3）も |
 | `19-arch-gnome-boots-ja.md` §12 | **サスペンド解決**: 原因は WiFi ポーリング競合。電源ボタン suspend が 3 回連続成功。復帰時のカクつきはタッチ FW 再書込み + WiFi 再接続待ち（+9 秒） |
 | `19-arch-gnome-boots-ja.md` §13 | **GDM ログイン画面化**: 自動ログインを無効化。グリーターが /tmp/.X11-unix を chown してユーザーセッションの XWayland が失敗する問題を、path/service で所有者を root に戻す方式で解決 |
 | `19-arch-gnome-boots-ja.md` §14 | **日本語化**: noto-fonts-cjk + fontconfig 日本語優先、UI は ja_JP（XDG フォルダ名は英語維持）、IME は fcitx5-mozc（ibus-mozc は ALARM に無し。GTK IM モジュール経由で Ctrl+Space） |
