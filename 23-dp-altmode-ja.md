@@ -57,3 +57,21 @@ gnome-shell: Cursor update failed: drmModeAtomicCommit: 無効な引数です
 
 - `boot_b` = `boot_b-arch-dp.img`（OTG + DP 有効）。DP 未接続なら従来どおり本体パネルで動作
 - DP を使うときは「外部画面のみ」と割り切るのが現実的
+
+---
+
+## 追記: 再試行で「両画面同時」動作（2026-11-03 22:50）
+
+最初の接続では内部パネルが黒くなったが、**もう一度試したら正常動作**した。
+mutter の DisplayConfig（`GetCurrentState`）で確認:
+
+- 内蔵 `DSI-1`: 3200x2000@120、**有効**（位置 0,0、スケール 2.667）
+- 外部 `DP-1` (XMI P24FBA-RAGL / "Xiaomi Corporation 24"") : 1920x1080@100、**有効**（位置 1200,0、スケール 1.0）
+- `layout-mode: 1`（拡張）で両方が有効
+
+→ **USB-C DP-alt は実際に使える**（本体＋外部の拡張表示、ユーザー確認）。
+初回の「内部が黒くなる」現象は、mutter/DPU の**ホットプラグ競合の一過性**だった可能性が高い。
+もし発生したら **抜き差し or 再起動**で回復する。
+
+残る既知のログ: `Cursor update failed: drmModeAtomicCommit: 無効な引数です` が時々出るが、
+動作には影響しない（出ても両画面は表示された）。
