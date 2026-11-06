@@ -82,3 +82,13 @@ adb reboot bootloader             # fastboot へ
 fastboot --set-active=b           # Arch（boot_b）を有効化
 fastboot reboot
 ```
+
+---
+
+## 追記: Thorium で実用化（2026-11-06 23:0x）
+
+VA-API 試行の結論「実用速度に達しない」は **純正 Chromium / Firefox では** という条件付きだった。
+**Thorium Browser（VA-API 入り arm64 ビルド）** では、`tb_poll_off` 問題とは別に
+**iris の decode-order パッチが必要**というメッセージ（`Iris decode-order patch required`）を確認し、
+パッチ版 iris + qcom-va-driver + Thorium の組み合わせで **HW デコードが実用速度で動作**した。
+詳細は [30-thorium-vaapi-success-ja.md](30-thorium-vaapi-success-ja.md) を参照。

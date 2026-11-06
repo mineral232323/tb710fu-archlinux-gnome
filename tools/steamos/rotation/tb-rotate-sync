@@ -1,17 +1,30 @@
 #!/bin/sh
 # TB710FU: sync the pen calibration matrix with the current display orientation
 # and restart the session (GDM autologin) so libinput picks it up.
-T=$(python3 - <<'PY'
+# NOTE: works from a root shell (sudo) - it queries mutter as the logged-in user.
+SESS_USER=$(loginctl list-sessions --no-legend 2>/dev/null | awk '$4 == "seat0" {print $3; exit}')
+[ -n "$SESS_USER" ] || SESS_USER=arch
+RUN_UID=$(id -u "$SESS_USER" 2>/dev/null)
+if [ -z "$RUN_UID" ]; then
+	echo "could not determine the session user" >&2
+	exit 1
+fi
+T=$(sudo -u "$SESS_USER" env XDG_RUNTIME_DIR="/run/user/$RUN_UID" \
+	DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$RUN_UID/bus" \
+	python3 - <<'PY'
 import subprocess, re
-out = subprocess.run(
-    ["gdbus", "call", "--session", "--dest", "org.gnome.Mutter.DisplayConfig",
-     "--object-path", "/org/gnome/Mutter/DisplayConfig",
-     "--method", "org.gnome.Mutter.DisplayConfig.GetCurrentState"],
-    capture_output=True, text=True).stdout
-i = out.rfind("[(0,")
-seg = out[i:] if i >= 0 else out
-m = re.search(r"uint32 (\d+)", seg)
-print(m.group(1) if m else "")
+try:
+    out = subprocess.run(
+        ["gdbus", "call", "--session", "--dest", "org.gnome.Mutter.DisplayConfig",
+         "--object-path", "/org/gnome/Mutter/DisplayConfig",
+         "--method", "org.gnome.Mutter.DisplayConfig.GetCurrentState"],
+        capture_output=True, text=True, timeout=10).stdout
+    i = out.rfind("[(0,")
+    seg = out[i:] if i >= 0 else out
+    m = re.search(r"uint32 (\d+)", seg)
+    print(m.group(1) if m else "")
+except Exception:
+    print("")
 PY
 )
 if [ -z "$T" ]; then
