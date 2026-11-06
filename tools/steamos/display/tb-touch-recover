@@ -1,0 +1,20 @@
+#!/bin/sh
+# TB710FU: NVT touch probe can fail at boot ("chip is not identified") when it
+# runs before the panel/display is up. Reload the driver once the display is ready.
+BOUND=$(ls /sys/bus/spi/drivers/NVT-ts/ 2>/dev/null | grep -c spi0)
+if [ "$BOUND" -gt 0 ]; then
+	exit 0
+fi
+for i in 1 2 3 4 5; do
+	modprobe -r nvt_36xxx 2>/dev/null
+	sleep 1
+	modprobe nvt_36xxx 2>/dev/null
+	sleep 2
+	BOUND=$(ls /sys/bus/spi/drivers/NVT-ts/ 2>/dev/null | grep -c spi0)
+	if [ "$BOUND" -gt 0 ]; then
+		logger -t tb-touch-recover "touch driver bound (attempt $i)"
+		exit 0
+	fi
+done
+logger -t tb-touch-recover "failed to bind touch driver"
+exit 1

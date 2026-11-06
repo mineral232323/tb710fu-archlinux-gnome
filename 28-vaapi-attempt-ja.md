@@ -51,3 +51,34 @@
   （表示初期化との順序競合）。復旧: `modprobe -r nvt_36xxx; modprobe nvt_36xxx`
   - 恒久対策案: 表示初期化後に NVT をロードする仕組み（`tb-native-display` の後段に
     `modprobe nvt_36xxx` を追加する等）
+
+---
+
+## その後: 元に戻した（2026-11-06 22:10）
+
+- VA-API 版 `qcom-iris.ko` は**在庫（パッチ前）に戻した**（`/root/qcom-iris.ko.bak`、sha256 先頭 `043d09…`）
+  → 再起動後、GStreamer stateful V4L2 の HW デコードは正常（`Got EOS`）に復帰
+- `/usr/lib/dri/qcom_drv_video.so` は残置、`LIBVA_DRIVER_NAME` のグローバル設定は無効化、
+  Chromium の追加フラグも元に戻した
+- 記録: `28`、パッチは `work/arch/iris-va-patches/` に保存（将来カーネルを上げた際に再試行可能）
+
+## 追加: NVT タッチの boot 時 probe 失敗を自動復旧
+
+- 症状: 起動後 `NVT-ts spi0.0: probe with driver NVT-ts failed with error -22`
+  （`chip is not identified`）→ タッチ・ペンが使えない。`modprobe -r/insmod nvt_36xxx` で復旧
+- 原因: パネル電源/表示初期化より先に NVT probe が走る競合（iris 有効化以降に再発しやすくなった）
+- 対策: `tb-touch-recover.service`（graphical.target、display-manager の 8 秒後に実行）を追加。
+  ドライバが未バインドなら最大 5 回まで `modprobe -r/insmod nvt_36xxx` を試す
+  - スクリプト: `/usr/local/sbin/tb-touch-recover`
+  - ユニット: `/etc/systemd/system/tb-touch-recover.service`（enabled）
+
+## 追加: Android フォールバックからの復帰手順
+
+起動失敗時に ABL が Android（slot a）へフォールバックすることがある。復帰:
+
+```bash
+adb devices                       # Android が見えることを確認
+adb reboot bootloader             # fastboot へ
+fastboot --set-active=b           # Arch（boot_b）を有効化
+fastboot reboot
+```

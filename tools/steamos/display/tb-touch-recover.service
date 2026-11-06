@@ -1,0 +1,13 @@
+[Unit]
+Description=TB710FU: recover NVT touch after display init
+After=display-manager.service systemd-modules-load.service
+Wants=display-manager.service
+
+[Service]
+Type=oneshot
+ExecStartPre=/bin/sleep 8
+ExecStart=/usr/local/sbin/tb-touch-recover
+RemainAfterExit=yes
+
+[Install]
+WantedBy=graphical.target
