@@ -45,6 +45,7 @@
 | `24-rotation-ja.md` | **画面回転と入力**: 回転は動くがタッチ/ペンが追従しない → libinput 校正マトリクスで解決（縦向きはタッチ・ペンとも一致を確認）。横向きはタッチのみ逆になる現象あり（per-device マトリクス or ドライバ側ソフト回転が次の課題）。スクリプトは `tools/steamos/rotation/` |
 | `25-display-recovery-ja.md` | **黒画面復帰**: suspend/resume でディスプレイが再初期化されることを発見。`sudo tb-screen-reset`（rtcwake で 2 秒 s2idle → 自動復帰、約8秒）でワンコマンド化。回転時のペン補正は `tb-rotate-sync` |
 | `26-own-vs-upstream-ja.md` | **上流と我々の成果の切り分け**: ベンダー/作者(kernel・kShimC・表示・音声・WiFi)/mainline/ALARM と、我々の独自成果（busybox 修正・raw dd・充電符号・ath12k・OTG/DP・RNDIS・回転ペン・黒画面復帰・X11-unix 回避）を一覧化 |
+| `27-hw-video-decode-ja.md` | **ハードウェア動画デコード有効化**: mainline iris（`qcom,sm8650-iris`）+ ファームは既存。DTB の `video-codec@aa00000` を okay にして `/dev/video0`(H.264/HEVC/VP9/AV1) が出現。GStreamer `v4l2h264dec` で 90 フレーム全デコード/25x 速を確認。ブラウザは V4L2 非対応でソフトのまま（再生は gst-play/totem/yt-dlp） |
 | `22-usb-host-and-login-ja.md` §5 | **USB テザリング（Android RNDIS）対応**: `CONFIG_USB_NET_RNDIS_HOST` 有効化 + `is_rndis()` に Android 型 (224/1/3) を追加するパッチで `enu1` が DHCP 接続（ping/HTTP OK） |
 | `19-arch-gnome-boots-ja.md` §12 | **サスペンド解決**: 原因は WiFi ポーリング競合。電源ボタン suspend が 3 回連続成功。復帰時のカクつきはタッチ FW 再書込み + WiFi 再接続待ち（+9 秒） |
 | `19-arch-gnome-boots-ja.md` §13 | **GDM ログイン画面化**: 自動ログインを無効化。グリーターが /tmp/.X11-unix を chown してユーザーセッションの XWayland が失敗する問題を、path/service で所有者を root に戻す方式で解決 |
