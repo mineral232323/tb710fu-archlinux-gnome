@@ -1,0 +1,61 @@
+# Maintainer: tb710fu project
+# Thorium browser for aarch64 (Raspberry Pi arm64 build) with VA-API enabled.
+# The AUR thorium-browser-bin packages are x86_64-only; this wraps the
+# Thorium-Raspi arm64 .deb and adds a VA-API-enabled launcher.
+pkgname=thorium-browser-raspi-bin
+pkgver=138.0.7204.303
+pkgrel=1
+pkgdesc="Thorium browser for aarch64 (Raspberry Pi arm64 build, VA-API enabled)"
+arch=('aarch64')
+url="https://github.com/Alex313031/Thorium-Raspi"
+license=('BSD-3-Clause')
+depends=('gtk3' 'nss' 'alsa-lib' 'libcups' 'libxss' 'libxrandr' 'libxdamage'
+         'libxcomposite' 'libxkbcommon' 'libpulse' 'libva' 'libdrm' 'libx11'
+         'libxcb' 'pango' 'cairo' 'at-spi2-core' 'expat' 'libgcrypt' 'libffi'
+         'fontconfig' 'freetype2' 'harfbuzz' 'mesa' 'systemd-libs' 'zlib'
+         'brotli' 'libjpeg-turbo' 'openh264' 'dav1d' 'libwebp' 'opus' 'libxslt')
+makedepends=('binutils')
+provides=('thorium-browser' 'thorium')
+conflicts=('thorium-browser' 'thorium-browser-bin')
+options=('!strip' '!debug')
+_deb="thorium-browser_${pkgver}_arm64.deb"
+source=("$url/releases/download/M${pkgver}/${_deb}")
+sha256sums=('c6eba5536cde23659e2a7f60ae003d2cc29ac456fbb804ad18a602f5d0d80035')
+
+package() {
+	cd "$srcdir"
+	ar x "${_deb}"
+	tar -xf data.tar.* -C "$pkgdir"
+
+	# Chromium sandbox must be setuid root
+	chmod 4755 "$pkgdir/opt/chromium.org/thorium/chrome-sandbox"
+
+	# VA-API enabled launcher (overrides the deb's /usr/bin/thorium-browser)
+	install -Dm755 /dev/null "$pkgdir/usr/bin/thorium"
+	cat > "$pkgdir/usr/bin/thorium" <<'WRAP'
+#!/bin/sh
+# TB710FU: prefer the qcom VA-API driver (qcom-va-driver) when present
+if [ -e /usr/lib/dri/qcom_drv_video.so ]; then
+	export LIBVA_DRIVER_NAME="${LIBVA_DRIVER_NAME:-qcom}"
+fi
+exec /opt/chromium.org/thorium/thorium \
+	--ozone-platform=wayland \
+	--enable-features=AcceleratedVideoDecodeLinuxGL,AcceleratedVideoDecodeLinuxZeroCopyGL \
+	--ignore-gpu-blocklist "$@"
+WRAP
+
+	# Desktop entry pointing at the launcher
+	install -Dm644 /dev/null "$pkgdir/usr/share/applications/thorium.desktop"
+	cat > "$pkgdir/usr/share/applications/thorium.desktop" <<'DESK'
+[Desktop Entry]
+Name=Thorium
+GenericName=Web Browser
+Comment=Chromium-based browser with VA-API hardware video decode
+Exec=/usr/bin/thorium %U
+Terminal=false
+Type=Application
+Icon=/opt/chromium.org/thorium/product_logo_256.png
+Categories=Network;WebBrowser;
+MimeType=text/html;text/xml;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
+DESK
+}

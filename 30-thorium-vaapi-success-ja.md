@@ -72,3 +72,37 @@ exec /opt/chromium.org/thorium/thorium \
 - ラッパーで `LIBVA_DRIVER_NAME=qcom` を渡すため、VA-API を使う他アプリ（mpv/ffmpeg 等）には
   別途同環境変数が必要（グローバル設定は Firefox 等の挙動への影響を避けて無効化したまま）
 - 純正 Chromium は VA-API 非対応のため、**YouTube は Thorium か GNOME Web で見る**のが快適
+
+---
+
+## paru（pacman）管理にする — 2026-11-06 23:20
+
+### AUR は使えない
+
+- AUR の `thorium-browser-bin`（v138, 59 votes）などは **x86_64 専用**（SSE3/AVX/AVX2 版 .deb を展開する PKGBUILD）。
+  aarch64 では動作しないため、AUR パッケージは利用不可。
+- ただし実機には **paru / makepkg / base-devel が導入済み**で、`paru -B` によるローカル PKGBUILD ビルドは使える。
+
+### ローカル PKGBUILD で管理（推奨）
+
+リポジトリに **`packaging/thorium-browser-raspi-bin/PKGBUILD`** を追加した。
+Thorium-Raspi の arm64 .deb を取得して展開し、VA-API 有効ラッパーと desktop entry を入れる。
+
+```bash
+# ビルド + インストール
+cd packaging/thorium-browser-raspi-bin
+paru -Bi .            # -B は「ビルドのみ」、-i を付けるとインストールまで行う
+
+# 確認
+pacman -Q thorium-browser-raspi-bin
+```
+
+- 更新時は PKGBUILD の `pkgver` と `sha256sums`（新しい .deb の sha256）を書き換えて `paru -Bi .`
+- 初回は手動展開した `/opt/chromium.org/thorium` や `/usr/share/applications/thorium-*.desktop` が
+  pacman 未管理ファイルとして衝突するため、先に削除してから入れる
+- 依存は Chromium と同等のもの（gtk3, nss, libva, libdrm, mesa 等）を `depends` に列挙済み
+
+### 動作確認（パッケージ版）
+
+- `/dev/video0` を thorium が open（VA-API 使用中）・VA-API エラーなし
+- ローカル 1080p60 H.264 再生で CPU 約 42%
