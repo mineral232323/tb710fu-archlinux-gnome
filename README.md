@@ -116,6 +116,9 @@ ABL
 
 ## 既知の問題・制限
 
+- **サスペンド中に PD 充電器を挿すと再起動**（約 1 分後にハードリセット、繰り返すと Android に
+  フォールバック）。**充電器を挿してからサスペンドすれば安定**。詳細と復旧手順は
+  [32](docs/32-suspend-charging-reset-ja.md) を参照。
 - **GDM ログイン画面 → ログイン後の黒画面**（グリーター→セッションの DRM 引き継ぎ）。
   現在はログイン画面運用で、黒くなった場合は再起動で復帰（根本対策は調査中）。
 - パネルは **120 Hz 固定**。60 Hz にすると黒画面／破綻。
@@ -155,6 +158,7 @@ ABL
 ### ハードウェア修正
 - [20-charging-state-ja.md](docs/20-charging-state-ja.md) / [21-ath12k-oops-ja.md](docs/21-ath12k-oops-ja.md) / [29-wifi-throughput-fix-ja.md](docs/29-wifi-throughput-fix-ja.md)
 - [23-dp-altmode-ja.md](docs/23-dp-altmode-ja.md) / [24-rotation-ja.md](docs/24-rotation-ja.md) / [25-display-recovery-ja.md](docs/25-display-recovery-ja.md)
+- [32-suspend-charging-reset-ja.md](docs/32-suspend-charging-reset-ja.md) — サスペンド中の PD 充電器接続で再起動する問題（回避策と復旧）
 
 ### 動画 / VA-API
 - [27-hw-video-decode-ja.md](docs/27-hw-video-decode-ja.md) / [28-vaapi-attempt-ja.md](docs/28-vaapi-attempt-ja.md) / [30-thorium-vaapi-success-ja.md](docs/30-thorium-vaapi-success-ja.md) / [31-firefox-vaapi-ja.md](docs/31-firefox-vaapi-ja.md)
