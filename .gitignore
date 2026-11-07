@@ -3,7 +3,7 @@ out/kernel
 out/ramdisk
 out/camera/
 
-# FCC 提出書類（PDF 原本・抽出テキストは大きいので履歴に入れない。出典 URL は 05-fcc-filing-ja.md）
+# FCC 提出書類（PDF 原本・抽出テキストは大きいので履歴に入れない。出典 URL は docs/05-fcc-filing-ja.md）
 fcc/*.pdf
 fcc/*.html
 fcc/text/
@@ -13,10 +13,10 @@ fcc/text/
 .DS_Store
 
 # 作業ディレクトリ全体（生成物・イメージ・鍵・ファームは履歴に入れない。
-# 再現手順は tools/steamos/ にあり、記録は 11-steamos-payload-ja.md）
+# 再現手順は tools/steamos/ にあり、記録は docs/11-steamos-payload-ja.md）
 work/
 
-# GitHub から取得したカーネルイメージ/DTB（生成物。記録は 07a/07b と fcc/gh/*.md に）
+# GitHub から取得したカーネルイメージ/DTB（生成物。記録は docs/07a,07b と docs/fcc/gh/*.md に）
 fcc/gh/Image.gz
 fcc/gh/dtb.bin
 

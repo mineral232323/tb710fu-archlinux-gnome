@@ -1,7 +1,7 @@
 # FCC 提出書類の読み解き（O57TB710FU / Lenovo TB710FU）
 
 作成: 2026-11-01 / 対象: FCC ID **O57TB710FU**（Lenovo TB710FU = 小新 Pad Pro GT 11.1 / codename topaz / SM8650Q）
-一次資料の置き場: `fcc/`（PDF 原本 + テキスト解析 `fcc/fcc-text-facts.md`）
+一次資料の置き場: `../fcc/`（PDF 原本 + テキスト解析 `fcc/fcc-text-facts.md`）
 ※ 本ファイルは「FCC 書類から何が分かるか」の要約。細かい数値とページ番号は `fcc/fcc-text-facts.md` を参照。
 
 ---
@@ -109,7 +109,7 @@ FCC の「機器認証（Certification）」提出物一式。今回ユーザー
 | 6 GHz の EIRP 根拠 | 要確認 | `Test-Report/FCC-6E-WIFI-Test-Report-part1〜6` |
 | NFC / GPS の有無 | 申請なし（NFC は非搭載の可能性大、GPS は判断不可） | 実機 `/proc/device-tree`・`dmesg`、HMM |
 
-- **未取得 PDF（この 1 回で落としていないもの）**: PD レポート、6E レポート 6 本、SAR 本体、Test Report 本体、Confidentiality Letter。`fcc/` に追記取得できる（`https://fccid.io/O57TB710FU/<Type>/<slug>.pdf` の形で直接落ちる）。
+- **未取得 PDF（この 1 回で落としていないもの）**: PD レポート、6E レポート 6 本、SAR 本体、Test Report 本体、Confidentiality Letter。`../fcc/` に追記取得できる（`https://fccid.io/O57TB710FU/<Type>/<slug>.pdf` の形で直接落ちる）。
 
 ---
 
@@ -130,4 +130,4 @@ FCC の「機器認証（Certification）」提出物一式。今回ユーザー
 - 同じ書類の PDF 直リンク: `https://fccid.io/O57TB710FU/Internal-Photos/Internal-photo-8529613.pdf`（3,122,972 B）
 - Lenovo サポート（Yoga Tab / TB710FU）: <https://pcsupport.lenovo.com/hr/ja/products/tablets/yoga-series/lenovo-yoga-tab-tb710fu>
 - 小売（11.10" / WLAN only の記載）: <https://www.galaxus.at/en/s1/product/lenovo-tb710fu-wlan-only-1110-256-gb-luna-grey-tablets-61875056>
-- ローカル控え: `fcc/internal-photos.pdf` / `external-photos.pdf` / `user-manual.pdf` / `label.pdf` / `antenna-datasheet.pdf` / `wpt-report.pdf` / `wpt-mpe.pdf` / `conducted-power.pdf` / `antenna-justification.pdf`、解析メモ `fcc/fcc-text-facts.md`
+- ローカル控え: `../fcc/internal-photos.pdf` / `external-photos.pdf` / `user-manual.pdf` / `label.pdf` / `antenna-datasheet.pdf` / `wpt-report.pdf` / `wpt-mpe.pdf` / `conducted-power.pdf` / `antenna-justification.pdf`、解析メモ `fcc/fcc-text-facts.md`

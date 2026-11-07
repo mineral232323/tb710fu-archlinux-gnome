@@ -820,7 +820,7 @@ make -j$(nproc) LOCALVERSION= Image dtbs modules
 
 ### 9.4 手元プロジェクト（相対リンク）
 
-- [README.md](README.md)
+- [README.md](../README.md)
 - [01-device-analysis.md](01-device-analysis.md) — AVB テストキー、rollback index、フッター拒否の一次記録
 - [02-github-survey-2026-09-29.md](02-github-survey-2026-09-29.md) — 2026-09-29 時点の GitHub 調査（本リポジトリは未掲載）
 - [03-synthesis-next-steps.md](03-synthesis-next-steps.md) — 突き合わせと次の一手

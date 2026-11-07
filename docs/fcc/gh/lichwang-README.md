@@ -1,3 +1,8 @@
+> **Note:** this is a verbatim copy of the upstream repository README
+> (`lich-wang/tb710fu-hyperos-steamos`) kept for reference. Relative links below
+> (`docs/...`, `AGENT.md`, `LICENSE`) refer to the upstream repository, not to this
+> one.
+
 # TB710FU 免解锁双系统：小米澎湃 OS 4 + SteamOS
 
 在 **不解锁 Bootloader** 的联想小新 Pad Pro GT（TB710FU，骁龙 8 Gen 3 / SM8650）上，
