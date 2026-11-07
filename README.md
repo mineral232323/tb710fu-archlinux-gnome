@@ -1,193 +1,198 @@
 # TB710FU Arch Linux ARM
 
-Lenovo **Xiaoxin Pad Pro GT**（TB710FU / Snapdragon 8 Gen 3 `SM8650Q` "pineapple"）で
-**mainline Linux + Arch Linux ARM + GNOME** を常用するためのプロジェクトです。
-Android（ZUXOS）は `boot_a` に残したまま、kShimC メニューでデュアルブートします。
+English | [日本語版](README-jp.md)
 
-> Status: **実機でデイリードライバとして稼働中**（12 GB / 256 GB モデル）
-> 対象は TB710FU のみ。他機種・非アンロック個体では使用しないでください。
+A project for daily-driving **mainline Linux + Arch Linux ARM + GNOME** on the
+**Lenovo Xiaoxin Pad Pro GT** (TB710FU / Snapdragon 8 Gen 3 `SM8650Q` "pineapple").
+Android (ZUXOS) stays on `boot_a`, and you dual-boot from the kShimC menu.
 
----
-
-## 概要
-
-- **カーネル**: mainline ベースの `7.2.6-tb710fu`（QCOM/MSM パッチ + 本プロジェクトの修正）
-- **ブート**: ABL → `boot_b` の kShimC メニュー → Image（内蔵 initramfs）→ `switch_root`
-- **rootfs**: Arch Linux ARM（ext4、`sda15`）
-- **デスクトップ**: GNOME 51（Wayland）+ GDM、日本語 UI / fcitx5-mozc
-- **動画**: iris VPU のハードウェアデコード（H.264 / HEVC / VP9 / AV1）+ VA-API
-- 本リポジトリは **ビルド/書き込みスクリプト・デバイス側の修正・ドキュメント**を管理します
+> Status: **running as a daily driver on real hardware** (12 GB / 256 GB model)
+> Targets TB710FU only. Do not use this on other models or on locked devices.
 
 ---
 
-## 動作状況
+## Overview
 
-| ハードウェア | 状態 | 補足 |
+- **Kernel**: mainline-based `7.2.6-tb710fu` (QCOM/MSM patches + this project's fixes)
+- **Boot**: ABL → kShimC menu on `boot_b` → Image (built-in initramfs) → `switch_root`
+- **rootfs**: Arch Linux ARM (ext4, `sda15`)
+- **Desktop**: GNOME 51 (Wayland) + GDM, Japanese UI / fcitx5-mozc
+- **Video**: iris VPU hardware decoding (H.264 / HEVC / VP9 / AV1) + VA-API
+- This repository manages the **build/flash scripts, device-side fixes, and documentation**
+
+---
+
+## Hardware status
+
+| Hardware | Status | Notes |
 |---|---|---|
-| 内蔵ディスプレイ 3200×2000 | ✅ | Dual DSI + DSC、**120 Hz のみ**（60 Hz は黒画面） |
-| タッチ / ペン | ✅ | NT36532。起動時 probe 失敗の自動復旧サービスあり |
-| 音声 | ✅ | 4× AW882xx + TDM、スピーカ / ヘッドホン / BT |
-| Wi-Fi 7（WCN7850 / ath12k） | ✅ | 実測 **下り 393 Mbps / 上り 347 Mbps**（Ookla、同一サーバー比較） |
-| Bluetooth | ✅ | BLE HID（キーボード）含む |
-| **USB ホスト（OTG）** | ✅ | USB-C ハブ・キーボード・有線 LAN（`dr_mode=otg` + role switch） |
-| **USB テザリング（Android RNDIS）** | ✅ | スマホ接続で `enu1` として DHCP 接続 |
-| **USB-C DP-alt（外部ディスプレイ）** | ✅ | 1080p 出力、本体+外部の拡張表示も可 |
-| サスペンド | ✅ | s2idle（deep は復帰しない） |
-| 充電表示 | ✅ | 電流符号の修正済み |
-| 画面回転 | ✅ | 表示は mutter、**ペンは libinput 補正**（タッチは自動追従） |
-| **HW 動画デコード** | ✅ | iris（`/dev/video0`）。Thorium / Firefox で 4K まで確認 |
-| HW エンコード（VA-API） | ⚠️ | ドライバは対応（OBS/VLC 想定）。本環境では未検証 |
-| 指紋 / カメラ / セルラー | ❌ | Linux ドライバ無し |
+| Internal display 3200×2000 | ✅ | Dual DSI + DSC, **120 Hz only** (60 Hz gives a black screen) |
+| Touch / pen | ✅ | NT36532. Auto-recovery service for probe failures at boot |
+| Audio | ✅ | 4× AW882xx + TDM, speakers / headphones / BT |
+| Wi-Fi 7 (WCN7850 / ath12k) | ✅ | Measured **393 Mbps down / 347 Mbps up** (Ookla, same server) |
+| Bluetooth | ✅ | Including BLE HID (keyboards) |
+| **USB host (OTG)** | ✅ | USB-C hub, keyboard, wired LAN (`dr_mode=otg` + role switch) |
+| **USB tethering (Android RNDIS)** | ✅ | Connects as `enu1` with DHCP when attached to a phone |
+| **USB-C DP-alt (external display)** | ✅ | 1080p output; extended desktop on internal + external works |
+| Suspend | ✅ | s2idle (deep does not resume) |
+| Charging status | ✅ | Current sign fixed |
+| Screen rotation | ✅ | Display handled by mutter, **pen corrected via libinput** (touch follows automatically) |
+| **HW video decode** | ✅ | iris (`/dev/video0`). Verified up to 4K in Thorium / Firefox |
+| HW encode (VA-API) | ⚠️ | Driver supports it (intended for OBS/VLC). Not verified in this setup |
+| Fingerprint / camera / cellular | ❌ | No Linux drivers |
 
 ---
 
-## 起動チェーンとパーティション
+## Boot chain and partitions
 
 ```
 ABL
- └─ boot_b: kShimC メニュー（8 秒、既定 Arch）
-     └─ Image 7.2.6-tb710fu（内蔵 initramfs）
-         └─ PARTNAME=arch-root（ext4, rw）をマウント
+ └─ boot_b: kShimC menu (8 s, default Arch)
+     └─ Image 7.2.6-tb710fu (built-in initramfs)
+         └─ mount PARTNAME=arch-root (ext4, rw)
              └─ switch_root /sbin/init → systemd → GDM → GNOME
 ```
 
-| 領域 | 内容 |
+| Area | Contents |
 |---|---|
-| `sde11`（`boot_a`） | Android（ZUXOS）。**触らない** |
-| `sde41`（`boot_b`） | kShimC + Arch カーネル |
-| `sda15`（PARTLABEL `steamos` / LABEL `arch-root`） | Arch rootfs（126 GiB ext4） |
+| `sde11` (`boot_a`) | Android (ZUXOS). **Do not touch** |
+| `sde41` (`boot_b`) | kShimC + Arch kernel |
+| `sda15` (PARTLABEL `steamos` / LABEL `arch-root`) | Arch rootfs (126 GiB ext4) |
 
-- Android に戻す: `fastboot --set-active=a` → `fastboot reboot`
-- Arch に戻す: `fastboot --set-active=b` → `fastboot reboot`
-
----
-
-## セットアップ（概要）
-
-> 破壊的操作を含みます。必ず **EDL でのフルバックアップ** と `boot_a` の退避を行ってください。
-
-1. **ビルド環境**: Linux PC + Docker（`kernel-build-x` イメージ、`ARCH=arm64` クロスコンパイル）
-2. **カーネル**: 作者ツリー + 本プロジェクトのパッチで `Image` とモジュールをビルド
-   （`KBUILD_BUILD_TIMESTAMP` などを固定して再現性を確保）
-3. **ブートイメージ**: kShimC + `Image` + DTB をパックし、`tools/steamos/verify_boot_image.py` で検証
-4. **書き込み**: `fastboot flash boot_b`、または diag シェルから `dd`
-5. **rootfs**: Arch Linux ARM の rootfs を ext4 に展開（sparse flash は使わず raw `dd`）
-6. **初回設定**: ファームウェア注入、表示初期化順（`tb-native-display`）、
-   タッチ復旧、Wi-Fi/動画/VA-API の設定適用
-
-詳細手順は **[docs/16-how-we-booted-ja.md](docs/16-how-we-booted-ja.md)**、
-**[docs/17-arch-gnome-plan-ja.md](docs/17-arch-gnome-plan-ja.md)**、
-**[docs/19-arch-gnome-boots-ja.md](docs/19-arch-gnome-boots-ja.md)** を参照。
-スクリプトは [`tools/steamos/`](tools/steamos/) にあります。
+- Back to Android: `fastboot --set-active=a` → `fastboot reboot`
+- Back to Arch: `fastboot --set-active=b` → `fastboot reboot`
 
 ---
 
-## 運用コマンド
+## Setup (overview)
 
-| やりたいこと | コマンド |
+> This involves destructive operations. Always take a **full EDL backup** and
+> save `boot_a` before you start.
+
+1. **Build environment**: Linux PC + Docker (`kernel-build-x` image, `ARCH=arm64` cross-compile)
+2. **Kernel**: build `Image` and modules from the upstream author's tree plus this project's patches
+   (pin `KBUILD_BUILD_TIMESTAMP` etc. for reproducibility)
+3. **Boot image**: pack kShimC + `Image` + DTB, then verify with `tools/steamos/verify_boot_image.py`
+4. **Flashing**: `fastboot flash boot_b`, or `dd` from the diag shell
+5. **rootfs**: unpack the Arch Linux ARM rootfs onto ext4 (raw `dd`, no sparse flash)
+6. **First-time configuration**: firmware injection, display init order (`tb-native-display`),
+   touch recovery, Wi-Fi/video/VA-API configuration
+
+For detailed steps see **[docs/16-how-we-booted-ja.md](docs/16-how-we-booted-ja.md)**,
+**[docs/17-arch-gnome-plan-ja.md](docs/17-arch-gnome-plan-ja.md)**, and
+**[docs/19-arch-gnome-boots-ja.md](docs/19-arch-gnome-boots-ja.md)**.
+Scripts live in [`tools/steamos/`](tools/steamos/).
+
+---
+
+## Operations
+
+| What you want | Command |
 |---|---|
-| 画面が黒い（描画されない） | `sudo tb-screen-reset`（rtcwake で suspend→resume、約 8 秒） |
-| 回転後にペンの位置がずれる | `sudo tb-rotate-sync`（向き検出 → マトリクス適用 → セッション再起動） |
-| 向きを手動指定 | `sudo tb-apply-matrix <0\|1\|2\|3>` |
-| タッチが効かない（起動時 probe 失敗） | `sudo modprobe -r nvt_36xxx && sudo modprobe nvt_36xxx`（通常は自動復旧） |
-| HW デコード対応ブラウザ | `thorium`（VA-API 入り Chromium）/ Firefox（prefs 適用済み） |
-| パッケージ追加 | `pacman -S --needed --disable-sandbox <pkg>`（**`-Syu` は不可**） |
+| Screen is black (nothing drawn) | `sudo tb-screen-reset` (suspend→resume via rtcwake, ~8 s) |
+| Pen position is off after rotation | `sudo tb-rotate-sync` (detect orientation → apply matrix → restart session) |
+| Set orientation manually | `sudo tb-apply-matrix <0\|1\|2\|3>` |
+| Touch not working (probe failed at boot) | `sudo modprobe -r nvt_36xxx && sudo modprobe nvt_36xxx` (usually auto-recovers) |
+| Browsers with HW decode | `thorium` (Chromium with VA-API) / Firefox (prefs applied) |
+| Adding packages | `pacman -S --needed --disable-sandbox <pkg>` (**`-Syu` is not allowed**) |
 
 ---
 
-## 主な修正（上流との差分）
+## Main fixes (differences from upstream)
 
-| 修正 | 内容 | 記録 |
+| Fix | Details | Record |
 |---|---|---|
-| initramfs の busybox アーキテクチャ | x86_64 → aarch64（起動不能の真因） | [12](docs/12-why-not-booting-hypotheses-ja.md) / [16](docs/16-how-we-booted-ja.md) |
-| sparse flash による rootfs 破損 | 古い inode 残留 → raw `dd` に変更 | [18](docs/18-arch-migration-status-ja.md) / [19](docs/19-arch-gnome-boots-ja.md) |
-| ath12k の Oops | CE ポーリング競合 → `tb_poll_off=1` | [21](docs/21-ath12k-oops-ja.md) |
-| **Wi-Fi 下り速度** | RX A-MPDU 拒否を解消（`tb_rx_ampdu=1`）で 30 → 393 Mbps | [29](docs/29-wifi-throughput-fix-ja.md) |
-| 充電表示 | `qcom_battmgr` の電流符号反転 | [20](docs/20-charging-state-ja.md) |
-| USB ホスト | DTB を `dr_mode=otg` + `usb-role-switch` に | [22](docs/22-usb-host-and-login-ja.md) |
-| USB-C DP-alt | DP ノード有効化 + `typec_displayport` | [23](docs/23-dp-altmode-ja.md) |
-| Android USB テザリング | `CONFIG_USB_NET_RNDIS_HOST` + `is_rndis()` 修正 | [22](docs/22-usb-host-and-login-ja.md) |
-| 回転時のペン補正 | libinput 校正マトリクス + 切替ツール | [24](docs/24-rotation-ja.md) |
-| 黒画面からの復帰 | suspend/resume を `rtcwake` で自動化 | [25](docs/25-display-recovery-ja.md) |
-| HW 動画デコード | iris 有効化（`/dev/video0`） | [27](docs/27-hw-video-decode-ja.md) |
-| VA-API / ブラウザ | qcom-va-driver + iris パッチ + Thorium / Firefox | [28](docs/28-vaapi-attempt-ja.md) / [30](docs/30-thorium-vaapi-success-ja.md) / [31](docs/31-firefox-vaapi-ja.md) |
+| initramfs busybox architecture | x86_64 → aarch64 (the real cause of boot failure) | [12](docs/12-why-not-booting-hypotheses-ja.md) / [16](docs/16-how-we-booted-ja.md) |
+| rootfs corruption from sparse flash | stale inodes → switched to raw `dd` | [18](docs/18-arch-migration-status-ja.md) / [19](docs/19-arch-gnome-boots-ja.md) |
+| ath12k Oops | CE polling race → `tb_poll_off=1` | [21](docs/21-ath12k-oops-ja.md) |
+| **Wi-Fi downlink throughput** | Fixed RX A-MPDU rejection (`tb_rx_ampdu=1`), 30 → 393 Mbps | [29](docs/29-wifi-throughput-fix-ja.md) |
+| Charging status | Inverted current sign in `qcom_battmgr` | [20](docs/20-charging-state-ja.md) |
+| USB host | DTB set to `dr_mode=otg` + `usb-role-switch` | [22](docs/22-usb-host-and-login-ja.md) |
+| USB-C DP-alt | Enabled DP node + `typec_displayport` | [23](docs/23-dp-altmode-ja.md) |
+| Android USB tethering | `CONFIG_USB_NET_RNDIS_HOST` + `is_rndis()` fix | [22](docs/22-usb-host-and-login-ja.md) |
+| Pen correction on rotation | libinput calibration matrix + switch tool | [24](docs/24-rotation-ja.md) |
+| Recovery from black screen | Automated suspend/resume via `rtcwake` | [25](docs/25-display-recovery-ja.md) |
+| HW video decode | iris enabled (`/dev/video0`) | [27](docs/27-hw-video-decode-ja.md) |
+| VA-API / browsers | qcom-va-driver + iris patch + Thorium / Firefox | [28](docs/28-vaapi-attempt-ja.md) / [30](docs/30-thorium-vaapi-success-ja.md) / [31](docs/31-firefox-vaapi-ja.md) |
 
 ---
 
-## 既知の問題・制限
+## Known issues and limitations
 
-- **サスペンド中に PD 充電器を挿すと再起動**（約 1 分後にハードリセット、繰り返すと Android に
-  フォールバック）。**充電器を挿してからサスペンドすれば安定**。詳細と復旧手順は
-  [32](docs/32-suspend-charging-reset-ja.md) を参照。
-- **GDM ログイン画面 → ログイン後の黒画面**（グリーター→セッションの DRM 引き継ぎ）。
-  現在はログイン画面運用で、黒くなった場合は再起動で復帰（根本対策は調査中）。
-- パネルは **120 Hz 固定**。60 Hz にすると黒画面／破綻。
-- DP-alt の初回ホットプラグで内部パネルが黒くなることがある（再挿入または再起動で復帰）。
-- 加速度センサーによる自動回転は未対応（手動回転 + ペン補正を使用）。
-- 自動輝度・指紋・カメラ・セルラーは未対応。
-- Chromium（Arch 純正）は VA-API 非対応。HW デコードは **Thorium** か **Firefox** を使用。
-- `pacman -Syu` は不可（カーネルを上書きするため）。`IgnorePkg` 設定済み。
+- ~~Plugging in a PD charger while suspended reboots the device~~ → **fixed** (pmic_glink
+  defers client notifications during suspend). See [32](docs/32-suspend-charging-reset-ja.md)
+  and [33](docs/33-suspend-charging-reset-fix-ja.md).
+- **Black screen after logging in at GDM** (DRM handover from greeter to session).
+  Currently the login screen is used as-is; if it goes black, reboot to recover (root cause under investigation).
+- The panel is **locked to 120 Hz**. Setting 60 Hz causes a black screen/breakage.
+- The internal panel sometimes goes black on the first DP-alt hotplug (recovers by re-plugging or rebooting).
+- Automatic rotation via the accelerometer is not supported (use manual rotation + pen correction).
+- Auto brightness, fingerprint, camera, and cellular are not supported.
+- Chromium (stock Arch) does not support VA-API. Use **Thorium** or **Firefox** for HW decode.
+- `pacman -Syu` is not allowed (it would overwrite the kernel). `IgnorePkg` is configured.
 
 ---
 
-## リポジトリ構成
+## Repository layout
 
-| パス | 内容 |
+| Path | Contents |
 |---|---|
-| [`docs/`](docs/) | ドキュメント（セットアップ、ハードウェア修正、上流調査、作業記録） |
-| [`tools/steamos/`](tools/steamos/) | ビルド・書き込み・検証スクリプト、パッチ、回転/表示/Firefox ツール |
-| [`packaging/`](packaging/) | 追加パッケージの PKGBUILD（例: `thorium-browser-raspi-bin`） |
-| `fcc/` | FCC 提出書類の一次資料（PDF/画像、git 管理外） |
-| `work/` | ローカルの作業データ・大容量バイナリ（git 管理外） |
-| `tb710fu-hyperos-steamos/` | 作者リポジトリの参照用クローン（40 GB、git 管理外） |
+| [`docs/`](docs/) | Documentation (setup, hardware fixes, upstream research, work logs) |
+| [`tools/steamos/`](tools/steamos/) | Build/flash/verify scripts, patches, rotation/display/Firefox tools |
+| [`packaging/`](packaging/) | PKGBUILDs for extra packages (e.g. `thorium-browser-raspi-bin`) |
+| `fcc/` | Primary sources of FCC filings (PDF/images, not tracked by git) |
+| `work/` | Local working data and large binaries (not tracked by git) |
+| `tb710fu-hyperos-steamos/` | Reference clone of the upstream author's repo (40 GB, not tracked by git) |
 
 ---
 
-## ドキュメント
+## Documentation
 
-### 全体像・はじめに
-- [16-how-we-booted-ja.md](docs/16-how-we-booted-ja.md) — 起動までの全記録（決定的だった変更 9 点、再現手順）
-- [26-own-vs-upstream-ja.md](docs/26-own-vs-upstream-ja.md) — 上流（作者/mainline/ALARM）と本プロジェクトの成果の切り分け
-- [TB710FU-統合ドキュメント.md](docs/TB710FU-統合ドキュメント.md) — 初期の実機分析・調査の統合版
-- 01〜03: 実機分析 / GitHub 調査 / 次の一手
+### Overview and getting started
+- [16-how-we-booted-ja.md](docs/16-how-we-booted-ja.md) — Full record of getting to boot (the 9 decisive changes, reproduction steps)
+- [26-own-vs-upstream-ja.md](docs/26-own-vs-upstream-ja.md) — Separating upstream (author/mainline/ALARM) work from this project's results
+- [TB710FU-統合ドキュメント.md](docs/TB710FU-統合ドキュメント.md) — Consolidated early device analysis and research
+- 01–03: Device analysis / GitHub survey / next steps
 
-### セットアップ
+### Setup
 - [17-arch-gnome-plan-ja.md](docs/17-arch-gnome-plan-ja.md) / [18-arch-migration-status-ja.md](docs/18-arch-migration-status-ja.md) / [19-arch-gnome-boots-ja.md](docs/19-arch-gnome-boots-ja.md)
-- [22-usb-host-and-login-ja.md](docs/22-usb-host-and-login-ja.md)（USB ホスト / ログイン画面の試行）
+- [22-usb-host-and-login-ja.md](docs/22-usb-host-and-login-ja.md) (USB host / login screen experiments)
 
-### ハードウェア修正
+### Hardware fixes
 - [20-charging-state-ja.md](docs/20-charging-state-ja.md) / [21-ath12k-oops-ja.md](docs/21-ath12k-oops-ja.md) / [29-wifi-throughput-fix-ja.md](docs/29-wifi-throughput-fix-ja.md)
 - [23-dp-altmode-ja.md](docs/23-dp-altmode-ja.md) / [24-rotation-ja.md](docs/24-rotation-ja.md) / [25-display-recovery-ja.md](docs/25-display-recovery-ja.md)
-- [32-suspend-charging-reset-ja.md](docs/32-suspend-charging-reset-ja.md) — サスペンド中の PD 充電器接続で再起動する問題（回避策と復旧）
+- [32-suspend-charging-reset-ja.md](docs/32-suspend-charging-reset-ja.md) — Reboot when plugging a PD charger during suspend (workaround and recovery)
+- [33-suspend-charging-reset-fix-ja.md](docs/33-suspend-charging-reset-fix-ja.md) — **Fix for that issue** (pmic_glink defers notifications; verified resume + charging)
 
-### 動画 / VA-API
+### Video / VA-API
 - [27-hw-video-decode-ja.md](docs/27-hw-video-decode-ja.md) / [28-vaapi-attempt-ja.md](docs/28-vaapi-attempt-ja.md) / [30-thorium-vaapi-success-ja.md](docs/30-thorium-vaapi-success-ja.md) / [31-firefox-vaapi-ja.md](docs/31-firefox-vaapi-ja.md)
 
-### 上流調査・参考資料
-- [06](docs/06-tb710fu-hyperos-steamos-ja.md) / [07a](docs/07a-tb710fu-linux-docs-ja.md) / [07b](docs/07b-tb710fu-linux-code-ja.md) — 作者リポジトリの調査
-- [04](docs/04-abl-rpmb-unlock-ja.md) / [05](docs/05-fcc-filing-ja.md) — ABL/RPMB、FCC 提出書類
+### Upstream research and references
+- [06](docs/06-tb710fu-hyperos-steamos-ja.md) / [07a](docs/07a-tb710fu-linux-docs-ja.md) / [07b](docs/07b-tb710fu-linux-code-ja.md) — Survey of the upstream author's repository
+- [04](docs/04-abl-rpmb-unlock-ja.md) / [05](docs/05-fcc-filing-ja.md) — ABL/RPMB, FCC filings
 - [docs/fcc/](docs/fcc/) / [docs/sources/](docs/sources/) / [docs/issues/](docs/issues/)
 
-### 過去の記録（SteamOS 移植）
-- [08](docs/08-plan-arch-ja.md) 〜 [15](docs/15-steam-login-warp-ja.md) — SteamOS 起動までの経緯（現在は Arch 運用）
+### Past records (SteamOS port)
+- [08](docs/08-plan-arch-ja.md) – [15](docs/15-steam-login-warp-ja.md) — How we got SteamOS booting (now running Arch)
 
 ---
 
-## クレジット
+## Credits
 
-本プロジェクトは下記の上流成果の上に成り立っています。
+This project builds on the following upstream work.
 
-- [lich-wang/tb710fu-hyperos-steamos](https://github.com/lich-wang/tb710fu-hyperos-steamos) — カーネルパッチ、kShimC 統合、ボードサポート
-- [MeteoricmeteorLL/tb710fu-linux](https://github.com/MeteoricmeteorLL/tb710fu-linux) — DTS、パネル/タッチ/音声/Wi-Fi パッチ
-- [sunflower2333/kShimC](https://github.com/sunflower2333/kShimC)、[Project-Aloha/DualBootKernelPatcher](https://github.com/Project-Aloha/DualBootKernelPatcher)
-- [deinthoedoka/TB710FU-Archlinux](https://github.com/deinthoedoka/TB710FU-Archlinux) — VA-API ドライバ（v1.3）と Firefox prefs、Wi-Fi/RNDIS の知見の一部
-- [radxa-pkg/qcom-va-driver](https://github.com/radxa-pkg/qcom-va-driver) — Qualcomm Iris 向け VA-API バックエンド
+- [lich-wang/tb710fu-hyperos-steamos](https://github.com/lich-wang/tb710fu-hyperos-steamos) — kernel patches, kShimC integration, board support
+- [MeteoricmeteorLL/tb710fu-linux](https://github.com/MeteoricmeteorLL/tb710fu-linux) — DTS, panel/touch/audio/Wi-Fi patches
+- [sunflower2333/kShimC](https://github.com/sunflower2333/kShimC), [Project-Aloha/DualBootKernelPatcher](https://github.com/Project-Aloha/DualBootKernelPatcher)
+- [deinthoedoka/TB710FU-Archlinux](https://github.com/deinthoedoka/TB710FU-Archlinux) — VA-API driver (v1.3), Firefox prefs, some Wi-Fi/RNDIS findings
+- [radxa-pkg/qcom-va-driver](https://github.com/radxa-pkg/qcom-va-driver) — VA-API backend for Qualcomm Iris
 - Arch Linux ARM / GNOME / KDE / Thorium Browser / Linux mainline / Qualcomm
 
-ファームウェアは各権利者のライセンスに従い、**各自の端末から抽出**して使用してください（本リポジトリには含めていません）。
+Firmware remains under the licenses of its respective rights holders. **Extract it from
+your own device** (it is not included in this repository).
 
-## ライセンス
+## License
 
-- 本リポジトリのスクリプト・ドキュメント: **MIT**（[LICENSE](LICENSE)）
-- カーネルパッチ（`tools/steamos/patches/`、`docs/` 内のパッチ）: **GPL-2.0**
-- 第三者コンポーネント: それぞれのライセンスに従います
+- Scripts and documentation in this repository: **MIT** ([LICENSE](LICENSE))
+- Kernel patches (`tools/steamos/patches/`, patches under `docs/`): **GPL-2.0**
+- Third-party components: under their respective licenses
