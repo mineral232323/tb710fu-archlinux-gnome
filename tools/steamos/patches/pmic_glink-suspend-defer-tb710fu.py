@@ -1,5 +1,18 @@
 #!/usr/bin/env python3
-"""Apply the TB710FU pmic_glink suspend-deferral patch in the kernel tree."""
+"""TB710FU: pmic_glink suspend-deferral patch.
+
+Defer PMIC glink client notifications while the system is suspended so client
+workers never touch buses/devices that are already off (fixes the hard reset
+when a PD charger is plugged in during s2idle suspend).
+
+The wakeup is optional: by default the system stays asleep and the queued
+messages are delivered on resume ("silent charging"); boot with
+`pmic_glink.tb_defer_wake=1` to wake immediately instead.
+
+Apply in the kernel tree, then rebuild Image:
+    python3 pmic_glink-suspend-defer-tb710fu.py
+    make -s LOCALVERSION= Image -j"$(nproc)"
+"""
 import re
 
 p = "drivers/soc/qcom/pmic_glink.c"
@@ -8,6 +21,7 @@ if "pmic_glink_deferred" in s:
     print("already patched")
     raise SystemExit
 
+# 1) state fields
 old = "\t/* serializing clients list updates */\n\tspinlock_t client_lock;\n\tstruct list_head clients;\n};"
 assert old in s, "struct anchor"
 new = (
@@ -29,13 +43,25 @@ new = (
 )
 s = s.replace(old, new, 1)
 
+# 2) module parameter for the optional wakeup
+old = "static struct pmic_glink *__pmic_glink;"
+assert old in s, "global anchor"
+s = s.replace(
+    old,
+    "/* TB710FU: 0 = stay asleep when a notification is deferred (silent\n"
+    " * charging), 1 = wake the system to process it immediately. */\n"
+    "static bool tb_defer_wake;\n"
+    "module_param_named(tb_defer_wake, tb_defer_wake, bool, 0644);\n\n" + old,
+    1,
+)
+
+# 3) replace the rpmsg callback with dispatch + deferral + PM hooks
 pat = re.compile(
     r"static int pmic_glink_rpmsg_callback\(struct rpmsg_device \*rpdev, void \*data,\n.*?\n\}\n",
     re.S,
 )
 m = pat.search(s)
 assert m, "callback regex"
-
 newcb = r'''static void pmic_glink_dispatch(struct pmic_glink *pg, void *data, int len)
 {
 	struct pmic_glink_client *client;
@@ -74,8 +100,8 @@ static int pmic_glink_rpmsg_callback(struct rpmsg_device *rpdev, void *data,
 			list_add_tail(&msg->node, &pg->deferred);
 			spin_unlock_irqrestore(&pg->defer_lock, flags);
 		}
-		/* Ask the PM core to resume so .complete() can deliver it. */
-		pm_wakeup_dev_event(pg->dev, 0, true);
+		if (tb_defer_wake)
+			pm_wakeup_dev_event(pg->dev, 0, true);
 		return 0;
 	}
 
@@ -119,18 +145,24 @@ static const struct dev_pm_ops pmic_glink_pm_ops = {
 '''
 s = s[: m.start()] + newcb + s[m.end():]
 
-old_probe = "\tdev_set_drvdata(&pdev->dev, pg);"
-assert old_probe in s, "probe anchor"
+# 4) probe init
+old = "\tdev_set_drvdata(&pdev->dev, pg);"
+assert old in s, "probe anchor"
 s = s.replace(
-    old_probe,
-    old_probe + "\n\n\tdevice_init_wakeup(&pdev->dev, true);\n"
+    old,
+    old + "\n\n\tdevice_init_wakeup(&pdev->dev, true);\n"
     "\tspin_lock_init(&pg->defer_lock);\n\tINIT_LIST_HEAD(&pg->deferred);",
     1,
 )
 
-old_drv = "\t\t.of_match_table = pmic_glink_of_match,\n\t},"
-assert old_drv in s, "driver anchor"
-s = s.replace(old_drv, "\t\t.of_match_table = pmic_glink_of_match,\n\t\t.pm = &pmic_glink_pm_ops,\n\t},", 1)
+# 5) register PM ops
+old = "\t\t.of_match_table = pmic_glink_of_match,\n\t},"
+assert old in s, "driver anchor"
+s = s.replace(
+    old,
+    "\t\t.of_match_table = pmic_glink_of_match,\n\t\t.pm = &pmic_glink_pm_ops,\n\t},",
+    1,
+)
 
 open(p, "w").write(s)
-print("pmic_glink patched")
+print("pmic_glink suspend-deferral patched (silent by default)")

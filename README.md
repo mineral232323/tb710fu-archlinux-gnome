@@ -39,7 +39,7 @@ Android (ZUXOS) stays on `boot_a`, and you dual-boot from the kShimC menu.
 | Screen rotation | ✅ | Display handled by mutter, **pen corrected via libinput** (touch follows automatically) |
 | **HW video decode** | ✅ | iris (`/dev/video0`). Verified up to 4K in Thorium / Firefox |
 | HW encode (VA-API) | ⚠️ | Driver supports it (intended for OBS/VLC). Not verified in this setup |
-| Fingerprint / camera / cellular | ❌ | No Linux drivers |
+| Camera | ❌ | No Linux driver |
 
 ---
 
@@ -120,14 +120,16 @@ Scripts live in [`tools/steamos/`](tools/steamos/).
 ## Known issues and limitations
 
 - ~~Plugging in a PD charger while suspended reboots the device~~ → **fixed** (pmic_glink
-  defers client notifications during suspend). See [32](docs/32-suspend-charging-reset-ja.md)
-  and [33](docs/33-suspend-charging-reset-fix-ja.md).
+  defers client notifications during suspend). Plugging a charger while suspended now
+  charges silently without waking the screen (set `pmic_glink.tb_defer_wake=1` to wake
+  instead). See [32](docs/32-suspend-charging-reset-ja.md) and
+  [33](docs/33-suspend-charging-reset-fix-ja.md).
 - **Black screen after logging in at GDM** (DRM handover from greeter to session).
   Currently the login screen is used as-is; if it goes black, reboot to recover (root cause under investigation).
 - The panel is **locked to 120 Hz**. Setting 60 Hz causes a black screen/breakage.
 - The internal panel sometimes goes black on the first DP-alt hotplug (recovers by re-plugging or rebooting).
 - Automatic rotation via the accelerometer is not supported (use manual rotation + pen correction).
-- Auto brightness, fingerprint, camera, and cellular are not supported.
+- Auto brightness and camera are not supported.
 - Chromium (stock Arch) does not support VA-API. Use **Thorium** or **Firefox** for HW decode.
 - `pacman -Syu` is not allowed (it would overwrite the kernel). `IgnorePkg` is configured.
 

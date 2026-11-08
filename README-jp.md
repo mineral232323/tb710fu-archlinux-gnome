@@ -39,7 +39,7 @@ Android（ZUXOS）は `boot_a` に残したまま、kShimC メニューでデュ
 | 画面回転 | ✅ | 表示は mutter、**ペンは libinput 補正**（タッチは自動追従） |
 | **HW 動画デコード** | ✅ | iris（`/dev/video0`）。Thorium / Firefox で 4K まで確認 |
 | HW エンコード（VA-API） | ⚠️ | ドライバは対応（OBS/VLC 想定）。本環境では未検証 |
-| 指紋 / カメラ / セルラー | ❌ | Linux ドライバ無し |
+| カメラ | ❌ | Linux ドライバ無し |
 
 ---
 
@@ -119,13 +119,15 @@ ABL
 ## 既知の問題・制限
 
 - ~~サスペンド中に PD 充電器を挿すと再起動~~ → **修正済み**（pmic_glink の通知遅延配信）。
-  詳細は [32](docs/32-suspend-charging-reset-ja.md) / [33](docs/33-suspend-charging-reset-fix-ja.md)。
+  サスペンド中に充電器を挿しても**画面を点けずに充電**できる（`pmic_glink.tb_defer_wake=1`
+  で即復帰に変更可）。詳細は [32](docs/32-suspend-charging-reset-ja.md) /
+  [33](docs/33-suspend-charging-reset-fix-ja.md)。
 - **GDM ログイン画面 → ログイン後の黒画面**（グリーター→セッションの DRM 引き継ぎ）。
   現在はログイン画面運用で、黒くなった場合は再起動で復帰（根本対策は調査中）。
 - パネルは **120 Hz 固定**。60 Hz にすると黒画面／破綻。
 - DP-alt の初回ホットプラグで内部パネルが黒くなることがある（再挿入または再起動で復帰）。
 - 加速度センサーによる自動回転は未対応（手動回転 + ペン補正を使用）。
-- 自動輝度・指紋・カメラ・セルラーは未対応。
+- 自動輝度・カメラは未対応。
 - Chromium（Arch 純正）は VA-API 非対応。HW デコードは **Thorium** か **Firefox** を使用。
 - `pacman -Syu` は不可（カーネルを上書きするため）。`IgnorePkg` 設定済み。
 

@@ -63,3 +63,18 @@ dd if=boot_b-arch-pmicglink.img of=/dev/sde41 bs=1M conv=fsync
 - 本修正は**カーネル Image の変更**なので、今後のカーネル再ビルド時も
   `pmic_glink-suspend-defer-tb710fu.py` を再適用すること。
 - パッチは `tools/steamos/patches/pmic_glink-suspend-defer-tb710fu.py` に保存。
+
+## サイレント充電（既定）— 2026-11-08 追加
+
+サスペンド中に充電器を挿しても**画面を点けずに充電だけ**できるようにした（既定）。
+
+- `pmic_glink` のモジュールパラメータ `tb_defer_wake`（既定 0）で制御
+  - `0`（既定）: 通知はキューに貯めるだけで**復帰しない**。ユーザーが起こしたときに配信
+  - `1`: 従来どおり通知で即復帰（`pmic_glink.tb_defer_wake=1` をカーネル cmdline に、
+    または `/sys/module/pmic_glink/parameters/tb_defer_wake` に書き込み）
+- 実測（`tb_defer_wake=0`）: 充電器なしで suspend → サスペンド中に PD 充電器を接続 →
+  **画面は点かず、3 分後の RTC 復帰までサスペンド継続**（`PM: suspend entry 09:19:05 → exit 09:22:10`）。
+  復帰後は `online=1` / PD 8.7V で充電され、再起動なし（uptime 継続）
+- 充電そのものは PMIC/ADSP 側が処理するため、サスペンド中も進行する
+- 生成物: `boot_b-arch-pmicglink-silent.img`
+  （sha256 `4982dd4b632e83be790d21460c6d229c29a2906753fa8187a86c08b9f4b508fb`）
