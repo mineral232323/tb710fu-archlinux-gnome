@@ -34,7 +34,7 @@ Android（ZUXOS）は `boot_a` に残したまま、kShimC メニューでデュ
 | **USB ホスト（OTG）** | ✅ | USB-C ハブ・キーボード・有線 LAN（`dr_mode=otg` + role switch） |
 | **USB テザリング（Android RNDIS）** | ✅ | スマホ接続で `enu1` として DHCP 接続 |
 | **USB-C DP-alt（外部ディスプレイ）** | ✅ | 1080p 出力、本体+外部の拡張表示も可 |
-| サスペンド | ✅ | s2idle（deep は復帰しない） |
+| サスペンド | ✅ | s2idle（起動時に固定）。入り 23 ms / 復帰 13 ms / タッチ復帰 0.3〜0.5 s |
 | 充電表示 | ✅ | 電流符号の修正済み |
 | 画面回転 | ✅ | 表示は mutter、**ペンは libinput 補正**（タッチは自動追従） |
 | **HW 動画デコード** | ✅ | iris（`/dev/video0`）。Thorium / Firefox で 4K まで確認 |
@@ -118,6 +118,13 @@ ABL
 
 ## 既知の問題・制限
 
+- ~~サスペンド復帰が遅い / 復帰後にタッチが効かない~~ → **修正済み**。
+  サスペンド前の FS 同期を省略（入り 4.24 s → 23 ms）、復帰後の NT36532 FW を
+  RESX パルス + 再初期化で自動復旧（復帰後 0.3〜0.5 秒でタッチ復活）。
+  詳細は [34](docs/34-suspend-resume-fix-ja.md)。
+- **`deep` サスペンドは使用不可**（復帰せずハング）。起動時に `mem_sleep` を
+  s2idle 固定済み。`/sys/power/state` に直接書き込むツール（`rtcwake` 等）も
+  これで安全。
 - ~~サスペンド中に PD 充電器を挿すと再起動~~ → **修正済み**（pmic_glink の通知遅延配信）。
   サスペンド中に充電器を挿しても**画面を点けずに充電**できる（`pmic_glink.tb_defer_wake=1`
   で即復帰に変更可）。詳細は [32](docs/32-suspend-charging-reset-ja.md) /
@@ -163,6 +170,7 @@ ABL
 - [23-dp-altmode-ja.md](docs/23-dp-altmode-ja.md) / [24-rotation-ja.md](docs/24-rotation-ja.md) / [25-display-recovery-ja.md](docs/25-display-recovery-ja.md)
 - [32-suspend-charging-reset-ja.md](docs/32-suspend-charging-reset-ja.md) — サスペンド中の PD 充電器接続で再起動する問題（回避策と復旧）
 - [33-suspend-charging-reset-fix-ja.md](docs/33-suspend-charging-reset-fix-ja.md) — **同問題の修正**（pmic_glink の通知をサスペンド中キューに貯めレジューム後に配信。実測で復帰・充電 OK）
+- [34-suspend-resume-fix-ja.md](docs/34-suspend-resume-fix-ja.md) — **サスペンド復帰の高速化と復帰後タッチ復旧**（FS 同期スキップ + NVT 再初期化、deep ハングの注意）
 
 ### 動画 / VA-API
 - [27-hw-video-decode-ja.md](docs/27-hw-video-decode-ja.md) / [28-vaapi-attempt-ja.md](docs/28-vaapi-attempt-ja.md) / [30-thorium-vaapi-success-ja.md](docs/30-thorium-vaapi-success-ja.md) / [31-firefox-vaapi-ja.md](docs/31-firefox-vaapi-ja.md)

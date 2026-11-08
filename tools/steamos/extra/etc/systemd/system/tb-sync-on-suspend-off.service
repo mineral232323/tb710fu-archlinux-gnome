@@ -1,0 +1,22 @@
+[Unit]
+Description=TB710FU: suspend tuning (s2idle default + skip fs sync on suspend)
+Documentation=https://github.com/mineral232323/tb710fu-archlinux
+DefaultDependencies=no
+After=sysinit.target
+Before=sleep.target
+ConditionPathExists=/sys/power/state
+
+[Service]
+Type=oneshot
+# TB710FU: the kernel default for /sys/power/mem_sleep is "deep", which hangs
+# this firmware; systemd-sleep selects s2idle via sleep.conf.d, but anything
+# that writes /sys/power/state directly (rtcwake, tests, ...) would enter deep
+# suspend.  Make s2idle the boot default.
+ExecStart=/bin/sh -c '[ -w /sys/power/mem_sleep ] && echo s2idle > /sys/power/mem_sleep || true'
+# TB710FU: skip the pre-suspend filesystem sync (4.2 s -> 12 ms of s2idle
+# entry).  Dirty pages are still written back by the periodic flusher.
+ExecStart=/bin/sh -c '[ -w /sys/power/sync_on_suspend ] && echo 0 > /sys/power/sync_on_suspend || true'
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -34,7 +34,7 @@ Android (ZUXOS) stays on `boot_a`, and you dual-boot from the kShimC menu.
 | **USB host (OTG)** | ✅ | USB-C hub, keyboard, wired LAN (`dr_mode=otg` + role switch) |
 | **USB tethering (Android RNDIS)** | ✅ | Connects as `enu1` with DHCP when attached to a phone |
 | **USB-C DP-alt (external display)** | ✅ | 1080p output; extended desktop on internal + external works |
-| Suspend | ✅ | s2idle (deep does not resume) |
+| Suspend | ✅ | s2idle (pinned at boot). entry 23 ms / resume 13 ms / touch back in 0.3–0.5 s |
 | Charging status | ✅ | Current sign fixed |
 | Screen rotation | ✅ | Display handled by mutter, **pen corrected via libinput** (touch follows automatically) |
 | **HW video decode** | ✅ | iris (`/dev/video0`). Verified up to 4K in Thorium / Firefox |
@@ -119,6 +119,12 @@ Scripts live in [`tools/steamos/`](tools/steamos/).
 
 ## Known issues and limitations
 
+- ~~Slow resume and a dead touchscreen after resume~~ → **fixed**. The 4.2 s pre-suspend
+  filesystem sync is skipped (entry 4.24 s → 23 ms) and the NT36532 touch FW is revived
+  by a RESX pulse + re-init right after resume (touch usable again in 0.3–0.5 s).
+  See [34](docs/34-suspend-resume-fix-ja.md).
+- **`deep` suspend hangs this firmware** (no wake). `mem_sleep` is pinned to s2idle at
+  boot, so even tools that write `/sys/power/state` directly (e.g. `rtcwake`) are safe.
 - ~~Plugging in a PD charger while suspended reboots the device~~ → **fixed** (pmic_glink
   defers client notifications during suspend). Plugging a charger while suspended now
   charges silently without waking the screen (set `pmic_glink.tb_defer_wake=1` to wake
@@ -165,6 +171,7 @@ Scripts live in [`tools/steamos/`](tools/steamos/).
 - [23-dp-altmode-ja.md](docs/23-dp-altmode-ja.md) / [24-rotation-ja.md](docs/24-rotation-ja.md) / [25-display-recovery-ja.md](docs/25-display-recovery-ja.md)
 - [32-suspend-charging-reset-ja.md](docs/32-suspend-charging-reset-ja.md) — Reboot when plugging a PD charger during suspend (workaround and recovery)
 - [33-suspend-charging-reset-fix-ja.md](docs/33-suspend-charging-reset-fix-ja.md) — **Fix for that issue** (pmic_glink defers notifications; verified resume + charging)
+- [34-suspend-resume-fix-ja.md](docs/34-suspend-resume-fix-ja.md) — **Fast suspend/resume and touch recovery** (skip fs sync, re-init NT36532; note on the deep-suspend hang)
 
 ### Video / VA-API
 - [27-hw-video-decode-ja.md](docs/27-hw-video-decode-ja.md) / [28-vaapi-attempt-ja.md](docs/28-vaapi-attempt-ja.md) / [30-thorium-vaapi-success-ja.md](docs/30-thorium-vaapi-success-ja.md) / [31-firefox-vaapi-ja.md](docs/31-firefox-vaapi-ja.md)
