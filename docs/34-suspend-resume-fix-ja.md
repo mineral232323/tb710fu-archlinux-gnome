@@ -234,3 +234,38 @@ GNOME に届かないことがあり、グリーターが blank のまま（パ�
 - グリーターは復帰後しばらく（約 30 秒）で再度 blank する。blank 中はタッチチップの電源が
   落ちるため `chip is not identified` のポーリングが続く（無害だがログが増えるので、
   次回はログの間引きを入れる予定）。
+
+
+## 追加調査: 「画面が点かない」の正体は DSI/DPU の resume 不具合（2026-11-08 13:42）
+
+復帰直後の実測は速い（画面 +0.7 s、タッチ +0.5 s）のに体感が遅いため、復帰後の
+画面状態を追跡した。結果、**復帰して 7〜31 秒後に必ず `MDP FIFO underflow`
+（`dsi_err_worker`）が発生し、パネルが Off になる**ことが判明した。
+
+```
+[1264.09] PM: suspend exit
+[1271.36] dsi_err_worker: MDP FIFO underflow, sw_reset skipped (TB710FU)   ← +7.3 s
+[1275.64] PM: suspend exit
+[1284.40] MDP FIFO underflow                                                ← +8.8 s
+[1288.66] PM: suspend exit
+[1298.09] MDP FIFO underflow                                                ← +9.4 s
+[1302.33] PM: suspend exit
+[1333.25] MDP FIFO underflow                                                ← +30.9 s
+```
+
+つまり「復帰 → 画面が点く → 数秒〜30 秒で画面が落ちる → ユーザーは電源キーを押す →
+（グリーター/セッションでは）それはサスペンドになる → また復帰…」の往復が
+「画面まで 5 秒 / タッチまで 9 秒」の実体。
+
+追加で判明した点:
+
+- 復帰のキー入力は GNOME に届き、`gsd-media-keys` が **その場で再度 suspend を要求**する
+  ことがある（`Power key pressed short.` → `suspend requested from client gsd-media-keys`）。
+  画面が 0.5 秒だけ点いて消える現象はこれ。
+  → 復帰直後 3 秒間は `systemd-inhibit --what=sleep --mode=block` でサスペンドを抑止する
+  ガードを入れた（`tb-wake-unblank.sh`）。
+- グリーターの 30 秒消灯は `dconf` で無効化した
+  （`tools/steamos/extra/etc/dconf/db/gdm.d/99-tb710fu-no-blank`）。
+- 残る根本原因は **msm DPU/DSI の resume 不具合（FIFO underflow）** で、
+  [25](25-display-recovery-ja.md) の既知の黒画面問題と同根。当時の回避策は
+  `tb-screen-reset`（suspend→resume で復旧）だが、根本修正はディスプレイドライバ側の作業が必要。

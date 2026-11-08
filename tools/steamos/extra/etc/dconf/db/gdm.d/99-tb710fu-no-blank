@@ -1,0 +1,5 @@
+# TB710FU: keep the GDM greeter awake.  It blanked after ~30 s, so picking the
+# tablet up always meant a black screen; pressing the power key then suspends
+# (GNOME power-button action) instead of unblanking.
+[org/gnome/desktop/session]
+idle-delay=uint32 0
