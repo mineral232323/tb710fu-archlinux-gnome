@@ -1,0 +1,13 @@
+#!/bin/sh
+# TB710FU: record, across a suspend/resume, when the panel comes back.
+# /run is tmpfs: survives s2idle, no flash wear.
+LOG=/run/tb-wake-watch.log
+: > "$LOG"
+while :; do
+  U=$(cut -d' ' -f1 /proc/uptime)
+  D=$(cat /sys/class/drm/card1/card1-DSI-1/dpms 2>/dev/null)
+  E=$(cat /sys/class/drm/card1/card1-DSI-1/enabled 2>/dev/null)
+  B=$(cat /sys/class/backlight/sy7758-backlight/actual_brightness 2>/dev/null)
+  echo "$U $D $E $B" >> "$LOG"
+  sleep 0.05
+done

@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""TB710FU: after resume, nudge userspace so the panel is re-enabled.
+
+The power key that wakes the system is consumed as a wake-up event and is not
+always delivered to GNOME, so the greeter can stay blanked (panel DPMS off)
+until the user presses the key again.  Emit a KEY_WAKEUP event on a synthetic
+input device to make the compositor unblank.
+"""
+import os, fcntl, struct, time
+
+EV_KEY = 1
+KEY_WAKEUP = 143
+UI_SET_EVBIT, UI_SET_KEYBIT, UI_DEV_CREATE, UI_DEV_DESTROY = (
+    0x40045564, 0x40045565, 0x5501, 0x5502)
+
+try:
+    fd = os.open('/dev/uinput', os.O_WRONLY | os.O_NONBLOCK)
+except OSError:
+    raise SystemExit(0)
+
+fcntl.ioctl(fd, UI_SET_EVBIT, EV_KEY)
+fcntl.ioctl(fd, UI_SET_KEYBIT, KEY_WAKEUP)
+dev = struct.pack('80sHHHHi', b'tb-wake-unblank', 0x03, 0x1, 0x1, 0x1, 0)
+dev += struct.pack('256i', *([0] * 256))
+os.write(fd, dev)
+fcntl.ioctl(fd, UI_DEV_CREATE)
+time.sleep(0.05)
+
+
+def ev(t, code, val):
+    os.write(fd, struct.pack('llHHi', int(t), int((t % 1) * 1e6), EV_KEY, code, val))
+
+
+t = time.time()
+ev(t, KEY_WAKEUP, 1)
+ev(t + 0.02, KEY_WAKEUP, 0)
+ev(t + 0.03, 0, 0)
+time.sleep(0.05)
+fcntl.ioctl(fd, UI_DEV_DESTROY)
+os.close(fd)

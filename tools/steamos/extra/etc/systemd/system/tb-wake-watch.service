@@ -1,0 +1,11 @@
+[Unit]
+Description=TB710FU: log panel/touch resume timing to /run
+After=multi-user.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/tb-wake-watch
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

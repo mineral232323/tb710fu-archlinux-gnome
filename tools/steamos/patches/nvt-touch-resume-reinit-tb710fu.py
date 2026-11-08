@@ -80,10 +80,11 @@ sub(
  * with ts->lock held and the irq disabled.  The FW itself is not downloaded
  * here: after a reset the chip sits in its bootloader, so the caller falls
  * back to nvt_update_firmware() when the FW info block stays broken. */
-static int nvt_hw_reinit_locked(void)
+static int nvt_hw_reinit_locked(bool *fw_broken)
 {
 	int32_t ret;
 
+	*fw_broken = false;
 	NVT_LOG(\"hw reinit: resetting TP\\n\");
 	if (ts->reset_desc) {
 		gpiod_set_value(ts->reset_desc, 0);
@@ -94,11 +95,16 @@ static int nvt_hw_reinit_locked(void)
 
 	ret = nvt_ts_check_chip_ver_trim_loop();
 	if (ret) {
+		/* The die is not answering at all (e.g. its rail is still off
+		 * while the panel is down).  ts->mmap is NULL now, so no FW
+		 * download may be attempted - just retry on the next tick. */
 		NVT_ERR(\"hw reinit: chip is not identified\\n\");
 		return ret;
 	}
 	if (nvt_get_fw_info()) {
+		/* Chip answers but runs no firmware: a download will recover it. */
 		NVT_ERR(\"hw reinit: FW info broken after reset\\n\");
+		*fw_broken = true;
 		return -1;
 	}
 	NVT_LOG(\"hw reinit: touch FW alive (fw_ver=0x%02X)\\n\", ts->fw_ver);
@@ -108,12 +114,18 @@ static int nvt_hw_reinit_locked(void)
 /* TB710FU: one recovery attempt; returns 0 when the FW answers afterwards. */
 static int nvt_fw_recover(void)
 {
+	bool fw_broken = false;
 	int ret;
 
 	nvt_irq_enable(false);
 	mutex_lock(&ts->lock);
-	ret = nvt_hw_reinit_locked();
-	if (ret)
+	ret = nvt_hw_reinit_locked(&fw_broken);
+	/* TB710FU: nvt_update_firmware() dereferences ts->mmap, which
+	 * nvt_ts_check_chip_ver_trim_loop() sets to NULL when the chip does not
+	 * answer.  Downloading then oopses in kworker (seen on 2026-11-08) and
+	 * leaves system_wq wedged, so only download when the die was identified
+	 * (FW info broken) - otherwise just retry on the next poll. */
+	if (ret && fw_broken && ts->mmap)
 		ret = nvt_update_firmware(BOOT_UPDATE_FIRMWARE_NAME);
 	mutex_unlock(&ts->lock);
 	nvt_irq_enable(true);
@@ -124,10 +136,17 @@ static int nvt_fw_recover(void)
 static void nvt_fw_health_work(struct work_struct *work)
 {
 	/* Never touch SPI while the system is suspended. */
-	if (!ts->dev_pm_suspend && nvt_fw_alive_probe()) {
+	if (!ts->dev_pm_suspend) {
+		/* A failed chip-id probe leaves ts->mmap NULL, and both
+		 * nvt_fw_alive_probe() and nvt_get_fw_info() dereference it, so
+		 * only probe when the map is valid and go straight to the
+		 * re-init otherwise. */
+		if (ts->mmap && !nvt_fw_alive_probe())
+			goto poll;
 		NVT_ERR(\"fw health: touch FW dead, re-initialising\\n\");
 		nvt_fw_recover();
 	}
+poll:
 	/* TB710FU: 2 s instead of 5 s so a resume-triggered FW wedge is
 	 * repaired within a couple of seconds. */
 	queue_delayed_work(system_wq, &nvt_fw_health_dwork,
@@ -198,6 +217,29 @@ sub(
 #endif""",
     "shutdown pdev",
     "shutdown it gains nothing",
+)
+
+# --- 3) nvt_fw_alive_probe() must not dereference a NULL map --------------
+sub(
+    """static int nvt_fw_alive_probe(void)
+{
+	uint8_t buf[4] = { 0 };
+	int i;
+
+	usleep_range(20000, 20000);""",
+    """static int nvt_fw_alive_probe(void)
+{
+	uint8_t buf[4] = { 0 };
+	int i;
+
+	/* TB710FU: nvt_ts_check_chip_ver_trim_loop() sets ts->mmap to NULL when
+	 * the die does not answer; reading EVENT_BUF_ADDR through it oopses. */
+	if (!ts->mmap)
+		return -1;
+
+	usleep_range(20000, 20000);""",
+    "probe mmap guard",
+    "die does not answer; reading EVENT_BUF_ADDR",
 )
 
 open(P, "w").write(s)

@@ -142,3 +142,75 @@ ExecStart=/bin/sh -c '[ -w /sys/power/sync_on_suspend ] && echo 0 > /sys/power/s
   再書き込みを省略する」最適化が可能（未実装）。
 - **`deep` サスペンドは使わないこと**（ハングする）。`mem_sleep` は起動時に
   s2idle 固定にしてある。
+
+## 追加修正（v4 / v5）— 復帰処理中の NULL 参照 2 件
+
+初版（v3）の実機検証中に、復帰時の復旧処理でカーネル oops が 2 回発生した
+（`system_wq` が詰まり、load が 16 まで上昇して SSH のシェルすら起動不能になった）。
+
+### ① `nvt_update_firmware()` が `ts->mmap` を NULL 参照（v4 で修正）
+
+```
+[  904.664] fw health: touch FW dead, re-initialising
+[  904.665] nvt_irq_enable 247: enable=0
+[  905.096] Unable to handle kernel NULL pointer dereference at 0x00000000000000a4
+            pc : nvt_update_firmware+0x5b0/0xf40 [nvt_36xxx]
+            Workqueue: events nvt_fw_health_work
+```
+
+`nvt_ts_check_chip_ver_trim_loop()` はチップが応答しないと `ts->mmap = NULL` にする。
+その直後に FW 再書き込みへフォールバックすると `ts->mmap->…` で落ちる。
+
+**修正**: チップが応答しなかった場合は FW 再書き込みを行わない（次回ポーリングで再試行）。
+`fw_broken && ts->mmap` の両方が真のときだけダウンロードする。
+
+### ② `nvt_fw_alive_probe()` が `ts->mmap` を NULL 参照（v5 で修正）
+
+```
+[ 23:18:20] hw reinit: chip is not identified      ← ts->mmap = NULL
+[ 23:18:22] Unable to handle kernel NULL pointer dereference at 0x0
+            pc : nvt_fw_health_work+0xcc/0x278 [nvt_36xxx]
+```
+
+①で「チップが応答しない」ケースを放置するようにしたため、
+2 秒後の次回ポーリングの `nvt_fw_alive_probe()`（`ts->mmap->EVENT_BUF_ADDR` を参照）で落ちる。
+
+**修正**: `nvt_fw_alive_probe()` の先頭で `if (!ts->mmap) return -1;` を返し、
+ヘルスワークも `ts->mmap` が NULL のときはプローブを飛ばして再初期化へ直行する。
+
+### 教訓
+
+- `ts->mmap` は「チップが応答した証拠」であり、`NULL` の間は **SPI 経由の FW 情報アクセスは
+  すべて禁止**（probe / re-init / download のどれも）。
+- PM コールバック（`.suspend` / `.resume`）では workqueue 操作・バスアクセス・
+  `request_firmware()` を行わない。復旧は周期ポーリング側で行う。
+- 検証は「復帰成功」だけでなく、**チップが応答しないケース**（パネル電源断中など）も
+  必ず通すこと。
+
+## 復帰時に画面を点けるフック（v5 と同時に導入）
+
+電源キーで復帰したとき、そのキー入力はウェイクイベントとして消費され
+GNOME に届かないことがあり、グリーターが blank のまま（パネル DPMS off）になる
+ことがある。復帰後に合成入力 `KEY_WAKEUP` を 1 発だけ送って unblank を促す。
+
+- `tools/steamos/display/tb-wake-unblank`（uinput で `KEY_WAKEUP` を送る）
+- `tools/steamos/extra/etc/systemd/system-sleep/tb-wake-unblank.sh`
+  （`post` で 0.5 秒後に実行。`systemctl suspend` 経由のサスペンドでのみ動作する）
+- ログ: `journalctl -t tb-wake-unblank`
+
+## 計測用ツール
+
+`tools/steamos/display/tb-wake-watch`（+ `extra/etc/systemd/system/tb-wake-watch.service`）は
+50 ms 間隔で `dpms` / `enabled` / バックライト値を `/run/tb-wake-watch.log` に記録する。
+`/run` は tmpfs なのでサスペンドを跨いで残り、フラッシュへの書き込みもない。
+サスペンド/復帰の前後関係は `journalctl -b -k -o short-monotonic` の
+`PM: suspend entry/exit` と、このログの uptime を突き合わせて解析する。
+
+## 実測（v5 導入後）
+
+| テスト | 結果 |
+|---|---|
+| `rtcwake` 直書き（s2idle） | `PM: suspend exit` → タッチ再初期化 + FW 再書き込み **約 0.3 秒**。画面は On のまま |
+| `systemctl suspend`（電源キーと同じ経路）+ RTC 復帰 | 復帰フック実行を確認（`tb-wake-unblank`）。タッチ復旧 **約 0.2 秒**。画面 On |
+| 連続 2 回の電源キー サスペンド/復帰（v4 以前） | 画面 On まで 1.5 秒 / 10 秒とばらつき → **フックで unblank を保証** |
+| oops | v5 導入後 0 件 |
