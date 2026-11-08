@@ -269,3 +269,40 @@ GNOME に届かないことがあり、グリーターが blank のまま（パ�
 - 残る根本原因は **msm DPU/DSI の resume 不具合（FIFO underflow）** で、
   [25](25-display-recovery-ja.md) の既知の黒画面問題と同根。当時の回避策は
   `tb-screen-reset`（suspend→resume で復旧）だが、根本修正はディスプレイドライバ側の作業が必要。
+
+## 結論: 体感の「5 秒 / 9 秒」の正体はグリーターの 30 秒消灯（2026-11-08 13:52）
+
+計測の結果、**画面点灯から正確に 30.25 秒後に DPMS Off**（2 回連続で同値）していた。
+0.6 秒後に出る `MDP FIFO underflow` は「画面を消した後の後始末」であって原因ではない
+（順序は Off → underflow）。
+
+```
+5327.63 On  enabled   ← 復帰（13:41:43）
+5357.88 Off disabled  ← ちょうど +30.25 秒
+[13:42:14.5] dsi_err_worker: MDP FIFO underflow
+```
+
+ユーザーの操作は次の往復になっていた:
+
+1. グリーターが 30 秒で消灯 → 画面が真っ暗
+2. 点けようと電源キーを押す
+3. **グリーターでは電源キー = サスペンド**（`gsd-media-keys` が suspend を要求）→ 画面は点かない
+4. もう一度押して復帰（画面 +0.7 秒 / タッチ +0.5 秒）→ また 30 秒後に消灯
+5. さらに、復帰のキー入力自体が GNOME に届いて **その場で再サスペンド**することがあり、
+   画面が 0.5 秒だけ点いて消える
+
+### 対策（実機適用済み）
+
+- **グリーターの消灯を無効化**: `/etc/dconf/db/gdm.d/99-tb710fu-no-blank`
+  （`org/gnome/desktop/session idle-delay=uint32 0`）
+  - グリーターは systemd の **DynamicUser**（uid 60578）で動くため dconf の反映には
+    `systemctl restart gdm` が必要
+  - 反映後、計測で **95 秒以上 On のまま**（従来は 30 秒で Off）を確認
+- 復帰直後 3 秒間のサスペンド抑止（`systemd-inhibit --what=sleep --mode=block`、sleep フック内）
+- 復帰時の `KEY_WAKEUP` 送出（compositor の unblank）
+
+### 注意
+
+- `systemctl restart gdm` は既存のユーザーセッションを終了させる（今回は uid 1001 の
+  セッションが終了した）。
+- ユーザーセッション側は `idle-delay=0` が設定済みだったため、ログイン後は 30 秒消灯は起きない。
